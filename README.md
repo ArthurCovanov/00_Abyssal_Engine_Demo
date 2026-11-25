@@ -73,10 +73,11 @@ bin/   main.exe + runtime DLLs (generated, gitignored)
 etc/   config.ini            engine contract INI, rewritten by the launcher
 res/
   launcher/css, images, fonts   demo launcher theme (tracked)
-  launcher/locales              launcher translations (.mo, copied at build)
-  locales/<lang>/LC_MESSAGES    demo translations messages.mo (built from src/locales/*.po)
-  shaders/                      engine SPIR-V shaders (.spv, copied at build)
+  launcher/locales              launcher translations (.mo)
+  locales/<lang>/LC_MESSAGES    demo translation messages.mo (built from src/locales/*.po)
+  shaders/                      SPIR-V compiled from src/shaders at build (generated, gitignored)
 src/   sources and headers (main.c, main.h), locales/<lang>.po
+  shaders/                      GLSL sources (tracked)
 obj/ lib/ tst/   build layout
 bld/  Makefile_game, Makefile_resources, Makefile_dlls, Makefile_locales
 ```
@@ -92,7 +93,7 @@ files win at equal priority): `about_window.css`, `app_window.css`,
 ## Build (Windows, MSYS2 UCRT64, from git-bash)
 
 Prerequisites, installed in `C:/msys64/usr/local`: `c_utils`, `vulkan_utils`,
-`inih`, `sqlite`, then the Abyssal libraries (engine, PC platform, launcher):
+`glslangValidator`, `inih`, `sqlite`, then the Abyssal libraries (engine, PC platform, launcher):
 
 ```bash
 (cd ../../abyssal-engine/engine        && ./build_win.sh && ./build_win.sh install)
@@ -106,9 +107,18 @@ Prerequisites, installed in `C:/msys64/usr/local`: `c_utils`, `vulkan_utils`,
 paths. Public headers are `<abyssal_engine/engine.h>` and
 `<abyssal_platform_glfw/platform_glfw.h>`.
 
-For a staged engine/platform install while the launcher still lives under
-`/usr/local`, override `ENGINE_PREFIX` / `LAUNCHER_PREFIX` (they default to
-`PREFIX`).
+# Shaders make target: compiles GLSL sources from src/shaders/ into SPIR-V
+# at res/shaders/ using glslangValidator. The engine builds the Vulkan
+# pipeline using these shaders per the v0 SHADER INTERFACE CONTRACT in
+# <abyssal_engine/engine.h>.
+
+## Shaders
+App-owned shader code in `src/shaders/` (GLSL sources, tracked). The engine
+compiles them via glslangValidator into SPIR-V (`res/shaders/*.spv`) and owns
+the Vulkan pipeline. The platform layer (`abyssal_platform_glfw_load_shaders`)
+loads the compiled shaders — no vertex buffers: positions come from
+`gl_VertexIndex`, push constants are `{float angle; float aspect;}`, and one
+colour output at location 0.
 
 ## Run
 

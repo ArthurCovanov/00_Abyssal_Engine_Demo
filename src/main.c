@@ -276,6 +276,154 @@ static AbyssalLauncherResult run_launcher(const char* root, const char* config, 
  *
  * @return  0 success / quit, 1 runtime failure, 2 command-line error.
  */
+typedef struct {
+	abyssal_engine_settings settings;
+	int settings_owned;
+	abyssal_engine_config ecfg;
+	int shaders_owned;
+	abyssal_platform_glfw* platform;
+	abyssal_engine* engine;
+	void* block;
+	char* config;
+	char* root;
+	char** engine_argv;
+} app_run;
+
+static void app_run_cleanup(app_run* run)
+{
+	/* destroy engine while the native window still exists, then platform. */
+	if(NULL != run->engine)
+		abyssal_engine_destroy(run->engine);
+	if(NULL != run->platform)
+		abyssal_platform_glfw_shutdown(run->platform);
+	free(run->block);
+	if(run->shaders_owned)
+		abyssal_platform_glfw_free_shaders(&run->ecfg.shaders);
+	if(run->settings_owned)
+		abyssal_platform_glfw_free_settings(&run->settings);
+	free(run->config);
+	free(run->root);
+	free(run->engine_argv);
+}
+
+static int app_run_start(app_run* run, const char* argv0, const game_options_t* options)
+{
+	int status = EXIT_SUCCESS;
+	char validated[1024];
+	snprintf(validated, sizeof(validated), "%s", run->config);
+
+	if(!options->no_launcher)
+	{
+		AbyssalLauncherResult result = run_launcher(run->root, run->config, validated, sizeof(validated), argv0, options->auto_play_ms);
+		if(ABYSSAL_LAUNCHER_QUIT == result)
+			return EXIT_SUCCESS;
+		if(ABYSSAL_LAUNCHER_PLAY != result)
+		{
+			status = EXIT_FAILURE;
+			return status;
+		}
+	}
+
+	/* resources_dir and config paths are relative to the app root (old engine chdir'd). */
+#ifdef _WIN32
+	if(0 != _chdir(run->root))
+#else
+	if(0 != chdir(run->root))
+#endif
+	{
+		fprintf(stderr, "Error: unable to chdir to the app directory.\n");
+		status = EXIT_FAILURE;
+		return status;
+	}
+
+	if(RETURN_SUCCESS != abyssal_platform_glfw_load_settings(validated, options->engine_argc, run->engine_argv, &run->settings))
+	{
+		fprintf(stderr, "Error: invalid engine options or config.\n");
+		status = EXIT_USAGE;
+		return status;
+	}
+	run->settings_owned = 1;
+
+	abyssal_engine_config_init(&run->ecfg);
+	run->ecfg.settings = run->settings;
+
+	// The app owns its shader code; the engine builds (and owns) the pipeline from it
+	// L'application possède le code de ses shaders ; le moteur construit le pipeline
+	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, &run->ecfg.shaders);
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: unable to load the shaders from %s (%s)\n", DEMO_SHADERS_DIR, abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		return status;
+	}
+	run->shaders_owned = 1;
+
+	abyssal_platform_glfw_config pcfg;
+	abyssal_platform_glfw_config_init(&pcfg);
+	pcfg.title = DEMO_TITLE;
+	if(options->windowed)
+	{
+		pcfg.fullscreen = 0;
+		pcfg.width = 1280;
+		pcfg.height = 720;
+		pcfg.resizable = 1;
+	}
+
+	printf("Engine: create\n");
+	fflush(stdout);
+
+	estatus = abyssal_platform_glfw_init(&pcfg, &run->platform);
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: platform init failed (%s)\n", abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		return status;
+	}
+
+	abyssal_engine_host host;
+	memset(&host, 0, sizeof(host));
+	abyssal_platform_glfw_fill_host(run->platform, &host);
+
+	abyssal_engine_memory_req req = abyssal_engine_query_memory(&run->ecfg);
+	run->block = malloc(req.size);
+	if(NULL == run->block || 0 == req.size)
+	{
+		fprintf(stderr, "Error: unable to allocate engine memory.\n");
+		status = EXIT_FAILURE;
+		return status;
+	}
+
+	abyssal_engine_memory memory;
+	memory.base = run->block;
+	memory.size = req.size;
+	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
+	// The engine copied the SPIR-V into its block / le moteur a copié le SPIR-V
+	abyssal_platform_glfw_free_shaders(&run->ecfg.shaders);
+	run->shaders_owned = 0;
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: engine create failed (%s)\n", abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		return status;
+	}
+
+	printf("Engine: run\n");
+	fflush(stdout);
+
+	abyssal_platform_glfw_run_options run_opts;
+	memset(&run_opts, 0, sizeof(run_opts));
+	run_opts.max_frames = options->max_frames;
+	run_opts.print_summary = options->stats;
+
+	abyssal_platform_glfw_run_summary summary;
+	memset(&summary, 0, sizeof(summary));
+	estatus = abyssal_platform_glfw_run(run->platform, run->engine, &run_opts, &summary);
+	printf("Engine: stopped (%d %s)\n", (int)estatus, abyssal_engine_status_string(estatus));
+	fflush(stdout);
+	status = (RETURN_SUCCESS == estatus) ? EXIT_SUCCESS : EXIT_FAILURE;
+	return status;
+}
+
 int main(int argc, char** argv)
 {
 	game_options_t options;
@@ -327,142 +475,13 @@ int main(int argc, char** argv)
 	}
 	printf("App directory: %s\nConfig: %s\n", root, config);
 
-	int status = EXIT_SUCCESS;
-	char validated[1024];
-	snprintf(validated, sizeof(validated), "%s", config);
-
-	abyssal_engine_settings settings;
-	memset(&settings, 0, sizeof(settings));
-	int settings_owned = 0;
-	abyssal_engine_config ecfg;
-	int shaders_owned = 0;
-	abyssal_platform_glfw* platform = NULL;
-	abyssal_engine* engine = NULL;
-	void* block = NULL;
-
-	if(!options.no_launcher)
-	{
-		AbyssalLauncherResult result = run_launcher(root, config, validated, sizeof(validated), argv[0], options.auto_play_ms);
-		if(ABYSSAL_LAUNCHER_QUIT == result)
-			goto end;
-		if(ABYSSAL_LAUNCHER_PLAY != result)
-		{
-			status = EXIT_FAILURE;
-			goto end;
-		}
-	}
-
-	/* resources_dir and config paths are relative to the app root (old engine chdir'd). */
-#ifdef _WIN32
-	if(0 != _chdir(root))
-#else
-	if(0 != chdir(root))
-#endif
-	{
-		fprintf(stderr, "Error: unable to chdir to the app directory.\n");
-		status = EXIT_FAILURE;
-		goto end;
-	}
-
-	if(RETURN_SUCCESS != abyssal_platform_glfw_load_settings(validated, options.engine_argc, options.engine_argv, &settings))
-	{
-		fprintf(stderr, "Error: invalid engine options or config.\n");
-		status = EXIT_USAGE;
-		goto end;
-	}
-	settings_owned = 1;
-
-	abyssal_engine_config_init(&ecfg);
-	ecfg.settings = settings;
-
-	// The app owns its shader code; the engine builds (and owns) the pipeline from it
-	// L'application possède le code de ses shaders ; le moteur construit le pipeline
-	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, &ecfg.shaders);
-	if(RETURN_SUCCESS != estatus)
-	{
-		fprintf(stderr, "Error: unable to load the shaders from %s (%s)\n", DEMO_SHADERS_DIR, abyssal_engine_status_string(estatus));
-		status = EXIT_FAILURE;
-		goto end;
-	}
-	shaders_owned = 1;
-
-	abyssal_platform_glfw_config pcfg;
-	abyssal_platform_glfw_config_init(&pcfg);
-	pcfg.title = DEMO_TITLE;
-	if(options.windowed)
-	{
-		pcfg.fullscreen = 0;
-		pcfg.width = 1280;
-		pcfg.height = 720;
-		pcfg.resizable = 1;
-	}
-
-	printf("Engine: create\n");
-	fflush(stdout);
-
-	estatus = abyssal_platform_glfw_init(&pcfg, &platform);
-	if(RETURN_SUCCESS != estatus)
-	{
-		fprintf(stderr, "Error: platform init failed (%s)\n", abyssal_engine_status_string(estatus));
-		status = EXIT_FAILURE;
-		goto end;
-	}
-
-	abyssal_engine_host host;
-	memset(&host, 0, sizeof(host));
-	abyssal_platform_glfw_fill_host(platform, &host);
-
-	abyssal_engine_memory_req req = abyssal_engine_query_memory(&ecfg);
-	block = malloc(req.size);
-	if(NULL == block || 0 == req.size)
-	{
-		fprintf(stderr, "Error: unable to allocate engine memory.\n");
-		status = EXIT_FAILURE;
-		goto end;
-	}
-
-	abyssal_engine_memory memory;
-	memory.base = block;
-	memory.size = req.size;
-	estatus = abyssal_engine_create(&host, &ecfg, &memory, &engine);
-	// The engine copied the SPIR-V into its block / le moteur a copié le SPIR-V
-	abyssal_platform_glfw_free_shaders(&ecfg.shaders);
-	shaders_owned = 0;
-	if(RETURN_SUCCESS != estatus)
-	{
-		fprintf(stderr, "Error: engine create failed (%s)\n", abyssal_engine_status_string(estatus));
-		status = EXIT_FAILURE;
-		goto end;
-	}
-
-	printf("Engine: run\n");
-	fflush(stdout);
-
-	abyssal_platform_glfw_run_options run;
+	app_run run;
 	memset(&run, 0, sizeof(run));
-	run.max_frames = options.max_frames;
-	run.print_summary = options.stats;
+	run.root = root;
+	run.config = config;
+	run.engine_argv = options.engine_argv;
 
-	abyssal_platform_glfw_run_summary summary;
-	memset(&summary, 0, sizeof(summary));
-	estatus = abyssal_platform_glfw_run(platform, engine, &run, &summary);
-	printf("Engine: stopped (%d %s)\n", (int)estatus, abyssal_engine_status_string(estatus));
-	fflush(stdout);
-	status = (RETURN_SUCCESS == estatus) ? EXIT_SUCCESS : EXIT_FAILURE;
-
-end:
-	/* destroy engine while the native window still exists, then platform. */
-	if(NULL != engine)
-		abyssal_engine_destroy(engine);
-	if(NULL != platform)
-		abyssal_platform_glfw_shutdown(platform);
-	free(block);
-	if(shaders_owned)
-		abyssal_platform_glfw_free_shaders(&ecfg.shaders);
-	if(settings_owned)
-		abyssal_platform_glfw_free_settings(&settings);
-	free(config);
-	free(root);
-	free(options.engine_argv);
+	int status = app_run_start(&run, argv[0], &options);
+	app_run_cleanup(&run);
 	return status;
 }

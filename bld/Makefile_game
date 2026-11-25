@@ -1,0 +1,16 @@
+# Demo app objects and executable (src/main.c -> bin/main)
+
+OBJS   = $(ODIR)/main.o
+TARGET = $(TDIR)/main
+
+$(ODIR)/main.o: $(SDIR)/main.c
+	mkdir -p $(ODIR)
+	$(GCC) -o $@ -c $^ -I $(IDIR) $(PKGCCFLAGS)
+
+# g++: vulkan_utils contains C++ objects / g++ : vulkan_utils contient du C++
+$(TARGET): $(OBJS)
+	mkdir -p $(TDIR)
+	$(GPP) -o $@ $(OBJS) -L $(LDIR) $(PKGCLIBS_LOCAL) $(PKGCLIBS_THIRD_PARTY) $(PKGCLIBS)
+
+clean_game:
+	rm -f $(ODIR)/*.o $(TARGET) $(TARGET).exe

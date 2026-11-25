@@ -1,0 +1,19 @@
+# Demo translations: src/locales/<lang>.po -> res/locales/<lang>/LC_MESSAGES/messages.mo
+# (the launcher has its own translations, see Makefile_resources)
+
+LOCALES_SRC = src/locales
+LOCALES_DIR = res/locales
+LOCALES		= de_DE en_US fr_FR sp_SP ru_RU
+
+locales:
+	for locale in ${LOCALES} ; do \
+		mkdir -p $(LOCALES_DIR)/$$locale/LC_MESSAGES/ ; \
+		msgfmt -c $(LOCALES_SRC)/$$locale.po -o $(LOCALES_DIR)/$$locale/LC_MESSAGES/messages.mo ; \
+		echo "msgfmt -c $(LOCALES_SRC)/$$locale.po -o $(LOCALES_DIR)/$$locale/LC_MESSAGES/messages.mo DONE" ; \
+	done
+
+# Only the generated language folders are removed (res/locales/.gitkeep is kept)
+clean_locales:
+	for locale in ${LOCALES} ; do \
+		rm -rf $(LOCALES_DIR)/$$locale ; \
+	done

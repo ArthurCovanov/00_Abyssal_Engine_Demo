@@ -1,0 +1,6 @@
+# Windows: copy runtime DLLs next to the executable (bin/ is gitignored)
+
+dlls: $(TARGET)
+ifneq ($(UNAME_S), Linux)
+	ldd $(TARGET).exe | awk '/ucrt64/ { print $$3 }' | sort -u | xargs -r -I{} cp -u {} $(TDIR)/
+endif

@@ -1,0 +1,450 @@
+/**
+ * @file    main.c
+ * @brief   Abyssal Engine Demo - startup sequence.
+ *
+ * @details 1. resolve the app root (parent of the directory holding the
+ *             executable) and use it for every relative path;
+ *          2. unless --no-launcher: enumerate the GPUs with the engine
+ *             library (no window), show the launcher (libabyssal_launcher,
+ *             GTK4, modal, in this process) with the demo theme; Quit ends
+ *             the program, Play continues;
+ *          3. chdir to the app root, load engine settings (INI + overrides),
+ *             open the PC runtime (libabyssal_platform_glfw: GLFW window +
+ *             Vulkan surface host) and create the engine in a host memory
+ *             block (libabyssal_engine frame API);
+ *          4. run the platform loop (poll events -> abyssal_engine_frame)
+ *             until quit / --max-frames, then destroy the engine before
+ *             shutting down the platform and release everything.
+ *
+ * @par Français
+ *          Séquence de démarrage : racine du jeu, lanceur (sauf
+ *          --no-launcher), puis runtime PC + moteur frame-par-frame dans le
+ *          même processus avec la configuration validée (fenêtre GLFW +
+ *          triangle Vulkan).
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
+
+#include <abyssal_engine/engine.h>
+#include <abyssal_platform_glfw/platform_glfw.h>
+#include <abyssal_launcher_api.h>
+
+#include "main.h"
+
+/** Exit code for command-line errors (same as the engine). */
+#define EXIT_USAGE 2
+
+/**
+ * @brief   Parsed command line of the demo.
+ *
+ * @par Français
+ *          Ligne de commande analysée de la démo.
+ */
+typedef struct
+{
+	int no_launcher;          /**< --no-launcher: skip the launcher UI. */
+	unsigned long max_frames; /**< --max-frames N: stop after N frames (0 = no limit). */
+	unsigned auto_play_ms;    /**< --launcher-autoplay[=ms]: auto-Play after N ms (0 = off). */
+	const char* config_path;  /**< --config PATH (relative to the caller's cwd), or NULL. */
+	int help;                 /**< --help. */
+	int list_gpus;            /**< --list-gpus. */
+	int windowed;             /**< --windowed: 1280x720 window instead of fullscreen. */
+	int stats;                /**< --stats: print the platform run summary. */
+	int engine_argc;          /**< Engine overrides (argv[0] + contract options). */
+	char** engine_argv;       /**< Owned array, strings point into argv. */
+} game_options_t;
+
+/** Default delay for bare --launcher-autoplay (no =ms). / Délai par défaut. */
+#define DEMO_DEFAULT_AUTOPLAY_MS 500u
+
+static void print_usage(FILE* out, const char* program)
+{
+	fprintf(out,
+		"Usage: %s [options]\n"
+		"  --no-launcher              Skip the launcher, use etc/config.ini as is\n"
+		"  --max-frames N             Stop rendering after N frames (tests)\n"
+		"  --launcher-autoplay[=ms]   Test hook: auto-click Play after ms (default %u)\n"
+		"  --config <path>            Config file (default: <game>/etc/config.ini)\n"
+		"  --windowed                 Open a 1280x720 window instead of fullscreen\n"
+		"  --stats                    Print the run summary when the engine stops\n"
+		"  --list-gpus                Print the GPUs and exit\n"
+		"  --help                     Show this help\n"
+		"Engine overrides (see abyssal-engine docs/engine-contract.md):\n"
+		"  --gpu-id=VVVV:DDDD --gpu-instance=N --gpu=<name> --gpu-calculation=0|1\n"
+		"  --debug[=0|1]\n",
+		NULL != program ? program : "main",
+		DEMO_DEFAULT_AUTOPLAY_MS);
+}
+
+/**
+ * @brief   Split argv into game options and engine overrides.
+ *
+ * @return  0 on success, -1 on error (message on stderr).
+ */
+static int parse_args(int argc, char** argv, game_options_t* options)
+{
+	memset(options, 0, sizeof(*options));
+	options->engine_argv = (char**)calloc((size_t)argc + 1, sizeof(char*));
+	if(NULL == options->engine_argv)
+		return -1;
+	options->engine_argv[options->engine_argc++] = argv[0];
+
+	for(int i = 1; i < argc; i++)
+	{
+		const char* a = argv[i];
+		if(0 == strcmp(a, "--no-launcher"))
+			options->no_launcher = 1;
+		else if(0 == strcmp(a, "--help") || 0 == strcmp(a, "-h"))
+			options->help = 1;
+		else if(0 == strcmp(a, "--list-gpus"))
+			options->list_gpus = 1;
+		else if(0 == strcmp(a, "--windowed"))
+			options->windowed = 1;
+		else if(0 == strcmp(a, "--stats"))
+			options->stats = 1;
+		else if(0 == strcmp(a, "--max-frames") || 0 == strncmp(a, "--max-frames=", 13))
+		{
+			const char* value = ('=' == a[12]) ? a + 13 : ((i + 1 < argc) ? argv[++i] : NULL);
+			char* end = NULL;
+			if(NULL == value || '\0' == value[0] || '-' == value[0])
+			{
+				fprintf(stderr, "Error: --max-frames needs a positive integer.\n");
+				return -1;
+			}
+			options->max_frames = strtoul(value, &end, 10);
+			if('\0' != *end || 0 == options->max_frames)
+			{
+				fprintf(stderr, "Error: invalid --max-frames value '%s'.\n", value);
+				return -1;
+			}
+		}
+		else if(0 == strcmp(a, "--launcher-autoplay") || 0 == strncmp(a, "--launcher-autoplay=", 20))
+		{
+			if(0 == strcmp(a, "--launcher-autoplay"))
+				options->auto_play_ms = DEMO_DEFAULT_AUTOPLAY_MS;
+			else
+			{
+				const char* value = a + 20;
+				char* end = NULL;
+				unsigned long ms;
+
+				if('\0' == value[0] || '-' == value[0])
+				{
+					fprintf(stderr, "Error: --launcher-autoplay needs a positive integer ms.\n");
+					return -1;
+				}
+				ms = strtoul(value, &end, 10);
+				if('\0' != *end || 0 == ms)
+				{
+					fprintf(stderr, "Error: invalid --launcher-autoplay value '%s'.\n", value);
+					return -1;
+				}
+				options->auto_play_ms = (unsigned)ms;
+			}
+		}
+		else if(0 == strcmp(a, "--config") || 0 == strncmp(a, "--config=", 9))
+		{
+			const char* value = ('=' == a[8]) ? a + 9 : ((i + 1 < argc) ? argv[++i] : NULL);
+			if(NULL == value || '\0' == value[0])
+			{
+				fprintf(stderr, "Error: --config needs a path.\n");
+				return -1;
+			}
+			options->config_path = value;
+		}
+		else
+			options->engine_argv[options->engine_argc++] = argv[i]; // validated by load_settings
+	}
+	return 0;
+}
+
+/**
+ * @brief   App root = parent of the directory holding the executable.
+ *
+ * @return  malloc'd path or NULL.
+ */
+static char* game_root(void)
+{
+#ifdef _WIN32
+	char path[MAX_PATH];
+	DWORD length = GetModuleFileNameA(NULL, path, MAX_PATH);
+	if(0 == length || MAX_PATH == length)
+		return NULL;
+#else
+	char path[4096];
+	ssize_t length = readlink("/proc/self/exe", path, sizeof(path) - 1);
+	if(0 >= length)
+		return NULL;
+	path[length] = '\0';
+#endif
+	for(int level = 0; level < 2; level++) // strip "main.exe", then "bin"
+	{
+		char* cut = NULL;
+		for(char* c = path; '\0' != *c; c++)
+			if('/' == *c || '\\' == *c)
+				cut = c;
+		if(NULL == cut)
+			return NULL;
+		*cut = '\0';
+	}
+	return strdup(path);
+}
+
+/**
+ * @brief   Make @p path absolute against the current directory.
+ *
+ * @return  malloc'd path or NULL.
+ */
+static char* absolute_path(const char* path)
+{
+#ifdef _WIN32
+	char buffer[MAX_PATH];
+	DWORD length = GetFullPathNameA(path, MAX_PATH, buffer, NULL);
+	if(0 == length || MAX_PATH <= length)
+		return NULL;
+	return strdup(buffer);
+#else
+	return realpath(path, NULL);
+#endif
+}
+
+/**
+ * @brief   Show the launcher with the GPUs reported by the engine.
+ *
+ * @param[in]  root         App root.
+ * @param[in]  config       Config file (absolute).
+ * @param[out] config_out   Receives the config validated by the user.
+ * @return  AbyssalLauncherResult.
+ */
+static AbyssalLauncherResult run_launcher(const char* root, const char* config, char* config_out, size_t config_out_size, const char* program, unsigned auto_play_ms)
+{
+	abyssal_engine_gpu engineGpus[DEMO_MAX_GPUS];
+	AbyssalLauncherGpu launcherGpus[DEMO_MAX_GPUS];
+	size_t count = 0;
+
+	if(RETURN_SUCCESS != abyssal_engine_list_gpus(engineGpus, DEMO_MAX_GPUS, &count))
+	{
+		fprintf(stderr, "Warning: GPU list unavailable, the launcher will show none.\n");
+		count = 0;
+	}
+	if(DEMO_MAX_GPUS < count)
+		count = DEMO_MAX_GPUS;
+	for(size_t i = 0; i < count; i++)
+	{
+		launcherGpus[i].vendor_id = engineGpus[i].vendor_id;
+		launcherGpus[i].device_id = engineGpus[i].device_id;
+		launcherGpus[i].name = engineGpus[i].name;
+	}
+
+	AbyssalLauncherOptions options;
+	abyssal_launcher_options_init(&options);
+	options.base_dir = root;
+	options.config_path = config;
+	options.gpus = (0 < count) ? launcherGpus : NULL;
+	options.gpu_count = count;
+	options.program_name = program;
+	options.theme_dir = DEMO_THEME_DIR;
+	options.locales_dir = DEMO_LOCALES_DIR;
+	options.title = DEMO_TITLE;
+	options.footer_text = DEMO_FOOTER;
+	options.auto_play_ms = auto_play_ms;
+
+	printf("Launcher: start (%zu GPU(s))", count);
+	if(0 < auto_play_ms)
+		printf(" auto_play_ms=%u", auto_play_ms);
+	printf("\n");
+	fflush(stdout);
+	AbyssalLauncherResult result = abyssal_launcher_run(&options, config_out, config_out_size);
+	printf("Launcher: %s\n", (ABYSSAL_LAUNCHER_PLAY == result) ? "PLAY" : ((ABYSSAL_LAUNCHER_QUIT == result) ? "QUIT" : "ERROR"));
+	fflush(stdout);
+	return result;
+}
+
+/**
+ * @brief   Startup sequence: launcher, then engine in the same process.
+ *
+ * @return  0 success / quit, 1 runtime failure, 2 command-line error.
+ */
+int main(int argc, char** argv)
+{
+	game_options_t options;
+	if(0 != parse_args(argc, argv, &options))
+	{
+		print_usage(stderr, argv[0]);
+		free(options.engine_argv);
+		return EXIT_USAGE;
+	}
+	if(options.help)
+	{
+		print_usage(stdout, argv[0]);
+		free(options.engine_argv);
+		return EXIT_SUCCESS;
+	}
+	if(options.list_gpus)
+	{
+		free(options.engine_argv);
+		return abyssal_platform_glfw_print_gpus(stdout);
+	}
+
+	printf("%s (%s) - engine %s, launcher %s\n", DEMO_TITLE, DEMO_VERSION, abyssal_engine_version(), abyssal_launcher_version());
+
+	// --config is relative to the caller's directory: resolve it first
+	// --config est relatif au répertoire de l'appelant : à résoudre d'abord
+	char* config = NULL;
+	char* root = game_root();
+	if(NULL == root)
+	{
+		fprintf(stderr, "Error: unable to locate the app directory.\n");
+		free(options.engine_argv);
+		return EXIT_FAILURE;
+	}
+	if(NULL != options.config_path)
+		config = absolute_path(options.config_path);
+	else
+	{
+		size_t length = strlen(root) + 1 + strlen(DEMO_CONFIG_PATH) + 1;
+		config = (char*)malloc(length);
+		if(NULL != config)
+			snprintf(config, length, "%s/%s", root, DEMO_CONFIG_PATH);
+	}
+	if(NULL == config)
+	{
+		fprintf(stderr, "Error: unable to resolve the config path.\n");
+		free(root);
+		free(options.engine_argv);
+		return EXIT_FAILURE;
+	}
+	printf("App directory: %s\nConfig: %s\n", root, config);
+
+	int status = EXIT_SUCCESS;
+	char validated[1024];
+	snprintf(validated, sizeof(validated), "%s", config);
+
+	abyssal_engine_settings settings;
+	memset(&settings, 0, sizeof(settings));
+	int settings_owned = 0;
+	abyssal_platform_glfw* platform = NULL;
+	abyssal_engine* engine = NULL;
+	void* block = NULL;
+
+	if(!options.no_launcher)
+	{
+		AbyssalLauncherResult result = run_launcher(root, config, validated, sizeof(validated), argv[0], options.auto_play_ms);
+		if(ABYSSAL_LAUNCHER_QUIT == result)
+			goto end;
+		if(ABYSSAL_LAUNCHER_PLAY != result)
+		{
+			status = EXIT_FAILURE;
+			goto end;
+		}
+	}
+
+	/* resources_dir and config paths are relative to the app root (old engine chdir'd). */
+#ifdef _WIN32
+	if(0 != _chdir(root))
+#else
+	if(0 != chdir(root))
+#endif
+	{
+		fprintf(stderr, "Error: unable to chdir to the app directory.\n");
+		status = EXIT_FAILURE;
+		goto end;
+	}
+
+	if(RETURN_SUCCESS != abyssal_platform_glfw_load_settings(validated, options.engine_argc, options.engine_argv, &settings))
+	{
+		fprintf(stderr, "Error: invalid engine options or config.\n");
+		status = EXIT_USAGE;
+		goto end;
+	}
+	settings_owned = 1;
+
+	abyssal_engine_config ecfg;
+	abyssal_engine_config_init(&ecfg);
+	ecfg.settings = settings;
+	ecfg.resources_dir = DEMO_RESOURCES_DIR;
+
+	abyssal_platform_glfw_config pcfg;
+	abyssal_platform_glfw_config_init(&pcfg);
+	pcfg.title = DEMO_TITLE;
+	if(options.windowed)
+	{
+		pcfg.fullscreen = 0;
+		pcfg.width = 1280;
+		pcfg.height = 720;
+		pcfg.resizable = 1;
+	}
+
+	printf("Engine: create\n");
+	fflush(stdout);
+
+	abyssal_engine_status estatus = abyssal_platform_glfw_init(&pcfg, &platform);
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: platform init failed (%s)\n", abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		goto end;
+	}
+
+	abyssal_engine_host host;
+	memset(&host, 0, sizeof(host));
+	abyssal_platform_glfw_fill_host(platform, &host);
+
+	abyssal_engine_memory_req req = abyssal_engine_query_memory(&ecfg);
+	block = malloc(req.size);
+	if(NULL == block || 0 == req.size)
+	{
+		fprintf(stderr, "Error: unable to allocate engine memory.\n");
+		status = EXIT_FAILURE;
+		goto end;
+	}
+
+	abyssal_engine_memory memory;
+	memory.base = block;
+	memory.size = req.size;
+	estatus = abyssal_engine_create(&host, &ecfg, &memory, &engine);
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: engine create failed (%s)\n", abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		goto end;
+	}
+
+	printf("Engine: run\n");
+	fflush(stdout);
+
+	abyssal_platform_glfw_run_options run;
+	memset(&run, 0, sizeof(run));
+	run.max_frames = options.max_frames;
+	run.print_summary = options.stats;
+
+	abyssal_platform_glfw_run_summary summary;
+	memset(&summary, 0, sizeof(summary));
+	estatus = abyssal_platform_glfw_run(platform, engine, &run, &summary);
+	printf("Engine: stopped (%d %s)\n", (int)estatus, abyssal_engine_status_string(estatus));
+	fflush(stdout);
+	status = (RETURN_SUCCESS == estatus) ? EXIT_SUCCESS : EXIT_FAILURE;
+
+end:
+	/* destroy engine while the native window still exists, then platform. */
+	if(NULL != engine)
+		abyssal_engine_destroy(engine);
+	if(NULL != platform)
+		abyssal_platform_glfw_shutdown(platform);
+	free(block);
+	if(settings_owned)
+		abyssal_platform_glfw_free_settings(&settings);
+	free(config);
+	free(root);
+	free(options.engine_argv);
+	return status;
+}

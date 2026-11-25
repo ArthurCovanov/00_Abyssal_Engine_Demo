@@ -1,0 +1,66 @@
+# Detect OS
+UNAME_S := $(shell uname -s)
+
+CC  = gcc
+PP  = g++
+CAR = ar
+
+MODE ?= debug
+CFLAGS_COMMON  := -m64 -Wall -fmessage-length=0
+CFLAGS_DEBUG   := -O0 -DDEBUG -g -fno-omit-frame-pointer
+CFLAGS_RELEASE := -O2 -DNDEBUG
+CFLAGS   = $(CFLAGS_COMMON) $(CFLAGS_$(shell echo $(MODE) | tr a-z A-Z))
+CPPFLAGS = $(CFLAGS) -std=c++14
+
+# Libraries: libabyssal_launcher + libabyssal_platform_glfw + libabyssal_engine
+# (installed in $(PREFIX); see ../../abyssal-engine README), linked statically
+# like c_utils / vulkan_utils; system deps (incl. glfw3) are linked dynamically.
+PKGCMD   = pkg-config --dont-define-prefix
+PKGLOCAL = /usr/local/pkgconfig
+PREFIX  ?= /usr/local
+
+PKGCCFLAGS_INSTALLED   =
+PKGCCFLAGS_LOCAL       = `PKG_CONFIG_PATH=${PKGLOCAL} ${PKGCMD} --cflags abyssal_engine abyssal_platform_glfw abyssal_launcher`
+PKGCCFLAGS_THIRD_PARTY =
+PKGCCFLAGS = ${PKGCCFLAGS_INSTALLED} ${PKGCCFLAGS_LOCAL} $(PKGCCFLAGS_THIRD_PARTY)
+
+ifeq ($(UNAME_S), Linux)
+	PKGCLIBS = `${PKGCMD} --libs gtk4 glfw3 vulkan openal vorbis ogg vorbisfile cairo freetype2 x11` -lpng -lz -lfontconfig
+else
+	PKGCLIBS = `${PKGCMD} --libs gtk4 glfw3 vulkan openal vorbis ogg vorbisfile cairo freetype2` -lpng -lz -lgdi32 -lintl
+endif
+# Static order: launcher, platform (before engine), engine, then utils.
+PKGCLIBS_LOCAL         = -Wl,-Bstatic `PKG_CONFIG_PATH=${PKGLOCAL} ${PKGCMD} --libs abyssal_launcher abyssal_platform_glfw abyssal_engine` -lvulkan_utils -lc_utils -Wl,-Bdynamic
+PKGCLIBS_THIRD_PARTY   = -Wl,-Bstatic -lsqlite -linih -Wl,-Bdynamic
+
+GCC = $(CC) $(CFLAGS)
+GPP = $(PP) $(CPPFLAGS)
+
+SDIR = src
+# Headers live next to their sources
+IDIR = $(SDIR)
+LDIR = lib
+ODIR = obj
+TDIR = bin
+
+all: build
+
+include bld/Makefile_game
+include bld/Makefile_resources
+include bld/Makefile_dlls
+include bld/Makefile_locales
+
+clean: clean_game clean_locales
+
+.PHONY: build rebuild install uninstall all clean debug release run resources dlls locales clean_game clean_locales
+
+build:     $(TARGET) resources locales dlls
+rebuild:   clean build
+install:
+uninstall:
+debug:
+	$(MAKE) rebuild MODE=debug
+release:
+	$(MAKE) rebuild MODE=release
+run:
+	$(TARGET)

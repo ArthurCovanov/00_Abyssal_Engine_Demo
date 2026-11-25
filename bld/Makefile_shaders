@@ -1,0 +1,22 @@
+# Demo shaders: the app owns its shader code, the engine owns the pipeline.
+# src/shaders/<name> (GLSL, tracked) -> res/shaders/<name>.spv (SPIR-V,
+# generated, gitignored by **/*.spv). bin/main reads them with
+# abyssal_platform_glfw_load_shaders and passes the bytes to the engine
+# (abyssal_engine_config.shaders). Interface: engine.h "v0 SHADER INTERFACE
+# CONTRACT". SHADERS_DIR must match DEMO_SHADERS_DIR in src/main.h.
+
+SHADERS_SRC = $(SDIR)/shaders
+SHADERS_DIR = res/shaders
+SHADERS     = triangle.vert base.frag
+SHADERS_SPV = $(addprefix $(SHADERS_DIR)/,$(addsuffix .spv,$(SHADERS)))
+GLSLANG    ?= glslangValidator
+
+$(SHADERS_DIR)/%.spv: $(SHADERS_SRC)/%
+	mkdir -p $(SHADERS_DIR)
+	$(GLSLANG) -V $< -o $@
+
+shaders: $(SHADERS_SPV)
+
+# res/shaders/.gitkeep stays tracked
+clean_shaders:
+	rm -f $(SHADERS_DIR)/*.spv

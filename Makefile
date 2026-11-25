@@ -46,15 +46,16 @@ TDIR = bin
 all: build
 
 include bld/Makefile_game
+include bld/Makefile_shaders
 include bld/Makefile_resources
 include bld/Makefile_dlls
 include bld/Makefile_locales
 
-clean: clean_game clean_locales
+clean: clean_game clean_locales clean_shaders
 
-.PHONY: build rebuild install uninstall all clean debug release run resources dlls locales clean_game clean_locales
+.PHONY: build rebuild install uninstall all clean debug release run resources dlls locales shaders clean_game clean_locales clean_shaders
 
-build:     $(TARGET) resources locales dlls
+build:     $(TARGET) shaders resources locales dlls
 rebuild:   clean build
 install:
 uninstall:

@@ -1,16 +1,13 @@
-# Runtime data from installed libraries: engine shaders + launcher translations
-# (copied into res/; the launcher theme css/images/fonts stay tracked in-repo)
+# Runtime data from installed libraries: launcher translations (copied into
+# res/; the launcher theme css/images/fonts stay tracked in-repo). The engine
+# installs no data: the shaders are the app's own (bld/Makefile_shaders).
 #
-# ENGINE_PREFIX / LAUNCHER_PREFIX default to PREFIX so a single install root
-# (e.g. /usr/local) keeps working. Staged engine builds can point ENGINE_PREFIX
-# at the stage and leave LAUNCHER_PREFIX on the existing launcher install.
+# LAUNCHER_PREFIX defaults to PREFIX so a single install root (e.g.
+# /usr/local) keeps working; staged builds can point it elsewhere.
 
-ENGINE_PREFIX   ?= $(PREFIX)
 LAUNCHER_PREFIX ?= $(PREFIX)
-ENGINE_DATADIR   = $(ENGINE_PREFIX)/share/abyssal_engine/res
 LAUNCHER_DATADIR = $(LAUNCHER_PREFIX)/share/abyssal_launcher/res/launcher
 
 resources:
-	mkdir -p res/shaders res/launcher/locales
-	cp $(ENGINE_DATADIR)/shaders/*.spv res/shaders/
+	mkdir -p res/launcher/locales
 	cp -R $(LAUNCHER_DATADIR)/locales/. res/launcher/locales/

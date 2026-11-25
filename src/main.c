@@ -9,9 +9,11 @@
  *             GTK4, modal, in this process) with the demo theme; Quit ends
  *             the program, Play continues;
  *          3. chdir to the app root, load engine settings (INI + overrides),
- *             open the PC runtime (libabyssal_platform_glfw: GLFW window +
- *             Vulkan surface host) and create the engine in a host memory
- *             block (libabyssal_engine frame API);
+ *             read the app's SPIR-V shaders (res/shaders, built from
+ *             src/shaders), open the PC runtime (libabyssal_platform_glfw:
+ *             GLFW window + Vulkan surface host) and create the engine in a
+ *             host memory block (libabyssal_engine frame API); the engine
+ *             copies the shader code and builds its pipeline from it;
  *          4. run the platform loop (poll events -> abyssal_engine_frame)
  *             until quit / --max-frames, then destroy the engine before
  *             shutting down the platform and release everything.
@@ -332,6 +334,8 @@ int main(int argc, char** argv)
 	abyssal_engine_settings settings;
 	memset(&settings, 0, sizeof(settings));
 	int settings_owned = 0;
+	abyssal_engine_config ecfg;
+	int shaders_owned = 0;
 	abyssal_platform_glfw* platform = NULL;
 	abyssal_engine* engine = NULL;
 	void* block = NULL;
@@ -368,10 +372,19 @@ int main(int argc, char** argv)
 	}
 	settings_owned = 1;
 
-	abyssal_engine_config ecfg;
 	abyssal_engine_config_init(&ecfg);
 	ecfg.settings = settings;
-	ecfg.resources_dir = DEMO_RESOURCES_DIR;
+
+	// The app owns its shader code; the engine builds (and owns) the pipeline from it
+	// L'application possède le code de ses shaders ; le moteur construit le pipeline
+	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, &ecfg.shaders);
+	if(RETURN_SUCCESS != estatus)
+	{
+		fprintf(stderr, "Error: unable to load the shaders from %s (%s)\n", DEMO_SHADERS_DIR, abyssal_engine_status_string(estatus));
+		status = EXIT_FAILURE;
+		goto end;
+	}
+	shaders_owned = 1;
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -387,7 +400,7 @@ int main(int argc, char** argv)
 	printf("Engine: create\n");
 	fflush(stdout);
 
-	abyssal_engine_status estatus = abyssal_platform_glfw_init(&pcfg, &platform);
+	estatus = abyssal_platform_glfw_init(&pcfg, &platform);
 	if(RETURN_SUCCESS != estatus)
 	{
 		fprintf(stderr, "Error: platform init failed (%s)\n", abyssal_engine_status_string(estatus));
@@ -412,6 +425,9 @@ int main(int argc, char** argv)
 	memory.base = block;
 	memory.size = req.size;
 	estatus = abyssal_engine_create(&host, &ecfg, &memory, &engine);
+	// The engine copied the SPIR-V into its block / le moteur a copié le SPIR-V
+	abyssal_platform_glfw_free_shaders(&ecfg.shaders);
+	shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)
 	{
 		fprintf(stderr, "Error: engine create failed (%s)\n", abyssal_engine_status_string(estatus));
@@ -441,6 +457,8 @@ end:
 	if(NULL != platform)
 		abyssal_platform_glfw_shutdown(platform);
 	free(block);
+	if(shaders_owned)
+		abyssal_platform_glfw_free_shaders(&ecfg.shaders);
 	if(settings_owned)
 		abyssal_platform_glfw_free_settings(&settings);
 	free(config);

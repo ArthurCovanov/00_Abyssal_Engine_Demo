@@ -17,7 +17,10 @@
 
 /* Paths relative to the app root (parent of bin/) / Chemins relatifs à la racine */
 #define DEMO_CONFIG_PATH    "etc/config.ini"   /**< Engine contract INI. */
-#define DEMO_RESOURCES_DIR  "res"              /**< Engine resources (res/shaders/ SPIR-V). */
+#define DEMO_RESOURCES_DIR  "res"              /**< App resources root. */
+#define DEMO_SHADERS_DIR    DEMO_RESOURCES_DIR "/shaders"  /**< App SPIR-V (bld/Makefile_shaders SHADERS_DIR). */
+#define DEMO_VERTEX_SHADER_PATH   DEMO_SHADERS_DIR "/triangle.vert.spv" /**< From src/shaders/triangle.vert. */
+#define DEMO_FRAGMENT_SHADER_PATH DEMO_SHADERS_DIR "/base.frag.spv"     /**< From src/shaders/base.frag. */
 #define DEMO_THEME_DIR      "res/launcher"     /**< Launcher skin: css/, images/, fonts/. */
 #define DEMO_LOCALES_DIR    "res/launcher/locales" /**< Launcher translations (.mo). */
 

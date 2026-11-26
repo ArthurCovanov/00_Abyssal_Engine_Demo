@@ -272,9 +272,10 @@ static AbyssalLauncherResult run_launcher(const char* root, const char* config, 
 }
 
 /**
- * @brief   Startup sequence: launcher, then engine in the same process.
+ * @brief   Resources of one run, zero-initialised by main and released by app_run_cleanup().
  *
- * @return  0 success / quit, 1 runtime failure, 2 command-line error.
+ * @par Français
+ *          Ressources d'une exécution, mises à zéro par main et libérées par app_run_cleanup().
  */
 typedef struct {
 	abyssal_engine_settings settings;
@@ -289,6 +290,12 @@ typedef struct {
 	char** engine_argv;
 } app_run;
 
+/**
+ * @brief   Release every resource of @p run that is set (safe on a partially initialised run).
+ *
+ * @par Français
+ *          Libère chaque ressource de @p run déjà acquise (sûr sur une exécution partiellement initialisée).
+ */
 static void app_run_cleanup(app_run* run)
 {
 	/* destroy engine while the native window still exists, then platform. */
@@ -306,6 +313,14 @@ static void app_run_cleanup(app_run* run)
 	free(run->engine_argv);
 }
 
+/**
+ * @brief   Launcher, settings, shaders, platform and engine, then the frame loop; resources stay in @p run.
+ *
+ * @par Français
+ *          Lanceur, réglages, shaders, plateforme et moteur, puis la boucle ; les ressources restent dans @p run.
+ *
+ * @return  0 success / quit, 1 runtime failure, 2 command-line error.
+ */
 static int app_run_start(app_run* run, const char* argv0, const game_options_t* options)
 {
 	int status = EXIT_SUCCESS;
@@ -424,6 +439,11 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	return status;
 }
 
+/**
+ * @brief   Startup sequence: launcher, then engine in the same process.
+ *
+ * @return  0 success / quit, 1 runtime failure, 2 command-line error.
+ */
 int main(int argc, char** argv)
 {
 	game_options_t options;

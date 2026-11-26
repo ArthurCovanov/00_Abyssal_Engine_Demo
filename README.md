@@ -123,12 +123,15 @@ platform reads files (the engine does no file IO):
 
 * `src/shaders/triangle.vert`, `src/shaders/base.frag`: GLSL sources (tracked),
   compiled at build time to `res/shaders/*.spv` (generated, gitignored).
-* `src/main.c` reads them with `abyssal_platform_glfw_load_shaders`
-  (`DEMO_VERTEX_SHADER_PATH` / `DEMO_FRAGMENT_SHADER_PATH` in `src/main.h`,
-  relative to the app root) into `abyssal_engine_config.shaders`, then frees them
-  right after `abyssal_engine_create` (the engine keeps its own copy and builds
-  the pipeline from it). A missing file ends the run with exit code 1.
-* The shaders must follow the "v0 SHADER INTERFACE CONTRACT" of
+* `src/main.c` reads them with `abyssal_platform_glfw_load_shaders` into one
+  shader description per file (`abyssal_engine_shader_desc`: stage, SPIR-V code,
+  entry point `"main"`), from the table `DEMO_SHADER_FILES` (paths
+  `DEMO_VERTEX_SHADER_PATH` / `DEMO_FRAGMENT_SHADER_PATH` in `src/main.h`,
+  relative to the app root). The descriptions go to `abyssal_engine_config.shaders`
+  and `shader_count`; the code is freed right after `abyssal_engine_create` (the
+  engine keeps its own copy and builds the pipeline from it). A missing file
+  ends the run with exit code 1.
+* The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants
   `{float angle; float aspect;}` in the vertex stage, one colour output at

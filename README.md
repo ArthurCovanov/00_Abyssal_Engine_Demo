@@ -131,6 +131,10 @@ platform reads files (the engine does no file IO):
   and `shader_count`; the code is freed right after `abyssal_engine_create` (the
   engine keeps its own copy and builds the pipeline from it). A missing file
   ends the run with exit code 1.
+* The app also describes the pipeline layout of its shaders in
+  `abyssal_engine_config.pipeline_layout` (engine API v5): one push constant
+  range (`DEMO_PUSH_RANGES`), VERTEX stage, offset 0, 8 bytes (`angle`,
+  `aspect`), no descriptor set. The engine copies it at create.
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

@@ -3,6 +3,16 @@
 OBJS   = $(ODIR)/main.o
 TARGET = $(TDIR)/main
 
+# Windows: icon resource (window + Explorer icon) linked into the executable
+ifneq ($(UNAME_S), Linux)
+WINDRES ?= windres
+OBJS    += $(ODIR)/app_rc.o
+
+$(ODIR)/app_rc.o: res/app/app.rc res/app/logo.ico
+	mkdir -p $(ODIR)
+	cd res/app && $(WINDRES) -O coff -i app.rc -o $(CURDIR)/$@
+endif
+
 $(ODIR)/main.o: $(SDIR)/main.c
 	mkdir -p $(ODIR)
 	$(GCC) -o $@ -c $^ -I $(IDIR) $(PKGCCFLAGS)

@@ -1,0 +1,5 @@
+/* Windows resources of the demo executable.
+ * "GLFW_ICON" is the name GLFW looks up in the executable for the window,
+ * taskbar and Alt-Tab icon; the first icon (lowest id) is the Explorer icon.
+ * / Ressources Windows : "GLFW_ICON" = icone de fenetre GLFW ; la premiere icone = icone de l'exe. */
+GLFW_ICON ICON "logo.ico"

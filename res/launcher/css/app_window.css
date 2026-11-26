@@ -85,3 +85,15 @@
 	font-size: 20px;
 	color: #FFAF00;
 }
+/* Logo above the buttons: the launcher provides an empty #launcher_logo box,
+ * sized and filled by the theme (no size = nothing shown). */
+#launcher_logo
+{
+	min-width: 160px;
+	min-height: 160px;
+	margin-top: 24px;
+	background-image: url("../images/logo.png");
+	background-size: contain;
+	background-repeat: no-repeat;
+	background-position: center;
+}

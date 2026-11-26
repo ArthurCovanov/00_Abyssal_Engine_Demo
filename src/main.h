@@ -15,6 +15,10 @@
 #define DEMO_VERSION "demo-0.1"
 #define DEMO_FOOTER  "\xC2\xA9 Abyssal Graphics"
 
+/* Launcher "About" window texts (app-owned; website/X left to the launcher default "—"). */
+#define DEMO_ABOUT_DEVELOPER "Abyssal Graphics"
+#define DEMO_ABOUT_NOTES     "Reference demo of the Abyssal Engine (RGB triangle)"
+
 /* Paths relative to the app root (parent of bin/) / Chemins relatifs à la racine */
 #define DEMO_CONFIG_PATH    "etc/config.ini"   /**< Engine contract INI. */
 #define DEMO_RESOURCES_DIR  "res"              /**< App resources root. */

@@ -27,7 +27,7 @@ PKGCCFLAGS = ${PKGCCFLAGS_INSTALLED} ${PKGCCFLAGS_LOCAL} $(PKGCCFLAGS_THIRD_PART
 ifeq ($(UNAME_S), Linux)
 	PKGCLIBS = `${PKGCMD} --libs gtk4 glfw3 vulkan openal vorbis ogg vorbisfile cairo freetype2 x11` -lpng -lz -lfontconfig
 else
-	PKGCLIBS = `${PKGCMD} --libs gtk4 glfw3 vulkan openal vorbis ogg vorbisfile cairo freetype2` -lpng -lz -lgdi32 -lintl
+	PKGCLIBS = `${PKGCMD} --libs gtk4 glfw3 vulkan openal vorbis ogg vorbisfile cairo freetype2` -lpng -lz -lfontconfig -lgdi32 -lintl
 endif
 # Static order: launcher, platform (before engine), engine, then utils.
 PKGCLIBS_LOCAL         = -Wl,-Bstatic `PKG_CONFIG_PATH=${PKGLOCAL} ${PKGCMD} --libs abyssal_launcher abyssal_platform_glfw abyssal_engine` -lvulkan_utils -lc_utils -Wl,-Bdynamic

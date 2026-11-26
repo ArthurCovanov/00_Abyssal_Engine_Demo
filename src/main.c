@@ -258,6 +258,8 @@ static AbyssalLauncherResult run_launcher(const char* root, const char* config, 
 	options.locales_dir = DEMO_LOCALES_DIR;
 	options.title = DEMO_TITLE;
 	options.footer_text = DEMO_FOOTER;
+	options.about_developer = DEMO_ABOUT_DEVELOPER;
+	options.about_notes = DEMO_ABOUT_NOTES;
 	options.auto_play_ms = auto_play_ms;
 
 	printf("Launcher: start (%zu GPU(s))", count);

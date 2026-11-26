@@ -72,7 +72,7 @@ engine has no language concept and no `--lang` option.
 bin/   main.exe + runtime DLLs (generated, gitignored)
 etc/   config.ini            engine contract INI, rewritten by the launcher
 res/
-  launcher/css, images, fonts   demo launcher theme (tracked)
+  launcher/css, images          demo launcher theme: plain grey box + demo.png (tracked)
   launcher/locales              launcher translations (.mo, copied at build from the launcher install)
   locales/<lang>/LC_MESSAGES    demo translations messages.mo (built from src/locales/*.po)
   shaders/                      SPIR-V compiled from src/shaders at build (generated, gitignored)
@@ -82,13 +82,17 @@ obj/ lib/ tst/   build layout
 bld/  Makefile_game, Makefile_shaders, Makefile_resources, Makefile_dlls, Makefile_locales
 ```
 
-The launcher theme (gothic CSS, button/background images, fonts such as
-`AbyssalGothicTextura.otf`) was originally the 01 game skin; GIMP `.xcf` sources
-were dropped for this demo (runtime PNGs kept).
+The launcher theme is deliberately plain so the app reads as a demonstration: grey
+box, stock GTK widgets (launcher built-in look), no custom font, and one image
+unique to this demo (`res/launcher/images/demo.png`, an RGB triangle). The
+game-style skin (knight, gothic font, button art) belongs to
+`apps/01_Abysm_Labyrinth_of_Despair`. Each app owns its launcher assets
+(`res/launcher/css|images|fonts`) and its launcher texts (title, footer, About
+fields in `src/main.h`), passed through `AbyssalLauncherOptions`.
 
 The launcher loads every `res/launcher/css/*.css` in alphabetical order (later
 files win at equal priority): `about_window.css`, `app_window.css`,
-`config_window.css` (one per launcher window), then `global.css`.
+`config_window.css` (one per launcher window).
 
 ## Build (Windows, MSYS2 UCRT64, from git-bash)
 

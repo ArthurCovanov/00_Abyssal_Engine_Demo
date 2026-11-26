@@ -13,7 +13,8 @@
  *             src/shaders), open the PC runtime (libabyssal_platform_glfw:
  *             GLFW window + Vulkan surface host) and create the engine in a
  *             host memory block (libabyssal_engine frame API); the engine
- *             copies the shader code and builds its pipeline from it;
+ *             copies the shader code and pipeline layout and builds its
+ *             pipeline from them;
  *          4. run the platform loop (poll events -> abyssal_engine_frame)
  *             until quit / --max-frames, then destroy the engine before
  *             shutting down the platform and release everything.
@@ -323,6 +324,12 @@ static const abyssal_platform_glfw_shader_file DEMO_SHADER_FILES[DEMO_SHADER_COU
 	{ ABYSSAL_SHADER_STAGE_FRAGMENT, DEMO_FRAGMENT_SHADER_PATH, "main" },
 };
 
+// Push constants of the shaders: one VERTEX range {float angle; float aspect;} at offset 0 / Push constants des shaders : une plage VERTEX {float angle; float aspect;} à l'offset 0.
+static const abyssal_engine_push_constant_range DEMO_PUSH_RANGES[] =
+{
+	{ ABYSSAL_SHADER_STAGE_BIT(ABYSSAL_SHADER_STAGE_VERTEX), 0u, 8u },
+};
+
 /**
  * @brief   Launcher, settings, shaders, platform and engine, then the frame loop; resources stay in @p run.
  *
@@ -385,6 +392,10 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	run->ecfg.shaders = run->shaders;
 	run->ecfg.shader_count = DEMO_SHADER_COUNT;
 
+	// The pipeline layout: no descriptor set, the push constant range above / Layout du pipeline : aucun descriptor set, la plage de push constants ci-dessus
+	run->ecfg.pipeline_layout.push_constant_ranges = DEMO_PUSH_RANGES;
+	run->ecfg.pipeline_layout.push_constant_range_count = (uint32_t)(sizeof(DEMO_PUSH_RANGES) / sizeof(DEMO_PUSH_RANGES[0]));
+
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
 	pcfg.title = DEMO_TITLE;
@@ -424,7 +435,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	memory.base = run->block;
 	memory.size = req.size;
 	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
-	// The engine copied the shader descriptions into its block / le moteur a copié les descriptions
+	// The engine copied the shader descriptions and the pipeline layout into its block / le moteur a copié les descriptions des shaders et le layout du pipeline
 	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)

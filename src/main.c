@@ -424,7 +424,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	memory.base = run->block;
 	memory.size = req.size;
 	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
-	// The engine copied the SPIR-V into its block / le moteur a copié le SPIR-V
+	// The engine copied the shader descriptions into its block / le moteur a copié les descriptions
 	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)

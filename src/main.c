@@ -283,6 +283,7 @@ typedef struct {
 	abyssal_engine_settings settings;
 	int settings_owned;
 	abyssal_engine_config ecfg;
+	abyssal_engine_shader_desc shaders[DEMO_SHADER_COUNT];
 	int shaders_owned;
 	abyssal_platform_glfw* platform;
 	abyssal_engine* engine;
@@ -307,13 +308,20 @@ static void app_run_cleanup(app_run* run)
 		abyssal_platform_glfw_shutdown(run->platform);
 	free(run->block);
 	if(run->shaders_owned)
-		abyssal_platform_glfw_free_shaders(&run->ecfg.shaders);
+		abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	if(run->settings_owned)
 		abyssal_platform_glfw_free_settings(&run->settings);
 	free(run->config);
 	free(run->root);
 	free(run->engine_argv);
 }
+
+// One shader description per SPIR-V file: stage, path, entry point / Une description de shader par fichier SPIR-V : étage, chemin, point d'entrée.
+static const abyssal_platform_glfw_shader_file DEMO_SHADER_FILES[DEMO_SHADER_COUNT] =
+{
+	{ ABYSSAL_SHADER_STAGE_VERTEX, DEMO_VERTEX_SHADER_PATH, "main" },
+	{ ABYSSAL_SHADER_STAGE_FRAGMENT, DEMO_FRAGMENT_SHADER_PATH, "main" },
+};
 
 /**
  * @brief   Launcher, settings, shaders, platform and engine, then the frame loop; resources stay in @p run.
@@ -366,7 +374,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 
 	// The app owns its shader code; the engine builds (and owns) the pipeline from it
 	// L'application possède le code de ses shaders ; le moteur construit le pipeline
-	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, &run->ecfg.shaders);
+	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_SHADER_FILES, DEMO_SHADER_COUNT, run->shaders);
 	if(RETURN_SUCCESS != estatus)
 	{
 		fprintf(stderr, "Error: unable to load the shaders from %s (%s)\n", DEMO_SHADERS_DIR, abyssal_engine_status_string(estatus));
@@ -374,6 +382,8 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 		return status;
 	}
 	run->shaders_owned = 1;
+	run->ecfg.shaders = run->shaders;
+	run->ecfg.shader_count = DEMO_SHADER_COUNT;
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -415,7 +425,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	memory.size = req.size;
 	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
 	// The engine copied the SPIR-V into its block / le moteur a copié le SPIR-V
-	abyssal_platform_glfw_free_shaders(&run->ecfg.shaders);
+	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)
 	{

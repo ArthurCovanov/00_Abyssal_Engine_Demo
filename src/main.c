@@ -69,6 +69,19 @@ typedef struct
 /** Default delay for bare --launcher-autoplay (no =ms). / Délai par défaut. */
 #define DEMO_DEFAULT_AUTOPLAY_MS 500u
 
+/**
+ * @brief   Write the command-line usage of the demo to @p out.
+ * @param[in] out     Stream to write to (stdout for --help, stderr on error).
+ * @param[in] program Program name printed in the usage (may be NULL).
+ *
+ * @par Français
+ *          Écrit l'usage de la ligne de commande de la démo sur @p out.
+ *
+ * Called by main on a parse error (exit 2), on --help/-h (exit 0) and for
+ * --list-gpus. Application options are listed first; every other argument is
+ * an engine override forwarded as-is to abyssal_platform_glfw_load_settings(),
+ * which validates it (abyssal-engine docs/engine-contract.md, section 4).
+ */
 static void print_usage(FILE* out, const char* program)
 {
 	fprintf(out,
@@ -450,12 +463,79 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 
 	abyssal_platform_glfw_run_summary summary;
 	memset(&summary, 0, sizeof(summary));
+	// The platform host owns the loop: poll_events -> abyssal_engine_frame
+	// once per displayed frame, on this thread; the engine is passive and
+	// presents inside the frame (host.present is NULL).
+	// L'hôte plateforme possède la boucle : poll_events ->
+	// abyssal_engine_frame à chaque image, sur ce thread ; le moteur est
+	// passif et présente lui-même dans l'appel (host.present NULL).
 	estatus = abyssal_platform_glfw_run(run->platform, run->engine, &run_opts, &summary);
 	printf("Engine: stopped (%d %s)\n", (int)estatus, abyssal_engine_status_string(estatus));
 	fflush(stdout);
 	status = (RETURN_SUCCESS == estatus) ? EXIT_SUCCESS : EXIT_FAILURE;
 	return status;
 }
+
+/*
+ * Execution walkthrough, from main() to exit / Parcours d'exécution, de
+ * main() à la sortie :
+ *
+ *  1. main() parses the command line (parse_args): the application options
+ *     (--no-launcher, --max-frames N, --windowed, --stats, --list-gpus,
+ *     --help/-h, --config <path>, --launcher-autoplay[=ms]) are consumed
+ *     here; every other argument is an engine override forwarded as-is to
+ *     abyssal_platform_glfw_load_settings()
+ *     (built-in defaults < etc/config.ini < CLI,
+ *     abyssal-engine docs/engine-contract.md section 4). Parse errors exit 2;
+ *     --help exits 0; --list-gpus lists the GPUs via
+ *     abyssal_platform_glfw_print_gpus() and exits.
+ *  2. Unless --no-launcher: abyssal_engine_list_gpus() enumerates the Vulkan
+ *     GPUs (no window), then abyssal_launcher_run() shows the GTK4 launcher
+ *     modally in this process with the demo theme. "Quit" ends the program
+ *     (exit 0); "Play" continues. The launcher never starts a separate
+ *     engine process.
+ *  3. app_run_start() builds the engine configuration: chdir to the app root;
+ *     abyssal_platform_glfw_load_settings() resolves the settings (INI +
+ *     CLI overrides); abyssal_platform_glfw_load_shaders() reads the app's
+ *     SPIR-V shaders from res/shaders (the engine does no file IO);
+ *     abyssal_platform_glfw_init() opens the PC runtime (GLFW window +
+ *     Vulkan surface host); abyssal_platform_glfw_fill_host() fills the
+ *     engine host callbacks (surface creation via glfwCreateWindowSurface;
+ *     present/log = NULL: the engine presents inside the frame); then
+ *     abyssal_engine_create() copies the settings, the graphics pipeline
+ *     description and the shaders into its own memory and allocates its
+ *     central state (engine default host allocator because
+ *     ecfg.allocator is all zero); Vulkan objects are built at the first
+ *     ABYSSAL_EV_SURFACE_CREATED. The app's shader buffers are freed right
+ *     after create (deep copy by the engine).
+ *  4. abyssal_platform_glfw_run() owns the loop today: it is the platform
+ *     host, not the engine and not an engine thread. On the main thread,
+ *     until quit / --max-frames / error, it repeats
+ *     abyssal_platform_glfw_poll_events() (window close ->
+ *     ABYSSAL_EV_QUIT; framebuffer resize -> ABYSSAL_EV_SURFACE_RESIZED,
+ *     0x0 when iconified) and abyssal_engine_frame(now_ns, ...) once per
+ *     displayed frame. Inside the call: events are applied, the fixed-timestep
+ *     simulation steps (0 .. max_steps_per_frame), one render pass is drawn
+ *     and presented (host->present is NULL, so the engine presents with
+ *     vkQueuePresentKHR). No allocation in steady state.
+ *  5. Shutdown: abyssal_engine_destroy() (GPU objects, pipelines, central
+ *     state -- called while the native window still exists),
+ *     abyssal_platform_glfw_shutdown() (window + glfwTerminate), then
+ *     app_run_cleanup() releases the app's remaining resources; main returns
+ *     the status (0 success / quit, 1 runtime failure, 2 command-line error).
+ *
+ * Who owns what: the platform host owns the window, the Vulkan surface, the
+ * event loop and the monotonic clock; the engine is passive (called once per
+ * frame by the host, same thread); the application controls the command
+ * line, the configuration, the shader code, the graphics pipeline
+ * description and the windowed/fullscreen choice.
+ *
+ * Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface
+ * Vulkan, la boucle d'événements et l'horloge monotone ; le moteur est
+ * passif (appelé une fois par image par l'hôte, même thread) ; l'application
+ * contrôle la ligne de commande, la configuration, le code des shaders, la
+ * description du pipeline graphique et le choix fenêtré / plein écran.
+ */
 
 /**
  * @brief   Startup sequence: launcher, then engine in the same process.

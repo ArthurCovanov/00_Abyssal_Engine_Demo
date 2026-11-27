@@ -127,20 +127,24 @@ platform reads files (the engine does no file IO):
   shader description per file (`abyssal_engine_shader_desc`: stage, SPIR-V code,
   entry point `"main"`), from the table `DEMO_SHADER_FILES` (paths
   `DEMO_VERTEX_SHADER_PATH` / `DEMO_FRAGMENT_SHADER_PATH` in `src/main.h`,
-  relative to the app root). The descriptions go to `abyssal_engine_config.shaders`
-  and `shader_count`; the code is freed right after `abyssal_engine_create` (the
+  relative to the app root). The descriptions go to the graphics pipeline
+  description of the config (engine API v8: `abyssal_engine_config.graphics_pipeline`,
+  `shaders` and `shader_count`); the code is freed right after `abyssal_engine_create` (the
   engine keeps its own copy and builds the pipeline from it). A missing file
   ends the run with exit code 1.
 * The app also describes the pipeline layout of its shaders in
-  `abyssal_engine_config.pipeline_layout` (engine API v5): one push constant
+  `graphics_pipeline.layout` (engine API v5): one push constant
   range (`DEMO_PUSH_RANGES`), VERTEX stage, offset 0, 8 bytes (`angle`,
   `aspect`), no descriptor set. The engine copies it at create.
-* It leaves `abyssal_engine_config.vertex_input` (engine API v6: vertex buffer
+* It leaves `graphics_pipeline.vertex_input` (engine API v6: vertex buffer
   bindings + attributes) zero: no vertex input, the vertex shader uses
   `gl_VertexIndex` only.
-* It leaves `abyssal_engine_config.pipeline_state` (engine API v7: topology,
+* It leaves `graphics_pipeline.state` (engine API v7: topology,
   rasterization, depth test, blending, multisampling) zero: the default states
   (triangle list, fill, back-face culling, clockwise, no depth test, no blending).
+* It leaves `graphics_pipeline.attachments` zero (one swapchain colour
+  attachment) and `max_graphics_pipelines` 0: no pipeline created at run time
+  (engine API v8 allows it, but nothing would draw it before the draw API).
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

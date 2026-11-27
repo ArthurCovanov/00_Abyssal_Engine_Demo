@@ -67,6 +67,97 @@ engine has no language concept and no `--lang` option.
 * Engine overrides follow `../../abyssal-engine/docs/engine-contract.md`.
 * Exit codes: 0 success / quit, 1 runtime failure, 2 command-line error.
 
+## How it runs
+
+> **Français** : comment l'application s'exécute, de `main()` à la sortie.
+
+1. `main()` (src/main.c) analyse la ligne de commande (`parse_args`) : les
+   options de l'application (`--no-launcher`, `--max-frames N`, `--windowed`,
+   `--stats`, `--list-gpus`, `--help/-h`, `--config <path>`,
+   `--launcher-autoplay[=ms]`) sont consommées ici ; tout le reste est transmis
+   en tant qu'options moteur à `abyssal_platform_glfw_load_settings()`
+   (défauts < `etc/config.ini` < ligne de commande ; cf. abyssal-engine
+   docs/engine-contract.md §4). Erreur de ligne de commande : sortie 2 ;
+   `--help` : sortie 0 ; `--list-gpus` affiche les GPU via
+   `abyssal_platform_glfw_print_gpus()` et quitte.
+2. Sauf `--no-launcher` : `abyssal_engine_list_gpus()` énumère les GPU Vulkan
+   (aucune fenêtre), puis `abyssal_launcher_run()` affiche le lanceur GTK4,
+   modale, dans ce même processus avec le thème de la démo. "Quit" termine le
+   programme (sortie 0) ; "Play" continue. Le lanceur ne lance jamais de
+   processus moteur séparé.
+3. `app_run_start()` construit la configuration du moteur : `chdir` à la racine
+   de l'application, `abyssal_platform_glfw_load_settings()` résout les
+   réglages (INI + surcharges CLI), `abyssal_platform_glfw_load_shaders()`
+   lit les shaders SPIR-V de l'application (`res/shaders`, construits à partir
+   de `src/shaders` ; le moteur ne fait aucune E/S fichier),
+   `abyssal_platform_glfw_init()` ouvre le runtime PC (fenêtre GLFW +
+   hôte de surface Vulkan),
+   `abyssal_platform_glfw_fill_host()` renseigne les rappels de l'hôte du
+   moteur (création de la surface via `glfwCreateWindowSurface` ;
+   `present`/`log` NULL : le moteur présente lui-même dans l'image), et
+   `abyssal_engine_create()` copie les réglages, la description du pipeline
+   graphique et les shaders dans sa propre mémoire et alloue son état central
+   (allocateur hôte par défaut du moteur car `ecfg.allocator` est à zéro) ; les
+   objets Vulkan sont construits à la première `ABYSSAL_EV_SURFACE_CREATED`.
+   Les tampons de shader de l'application sont libérés juste après la création
+   (copie profonde par le moteur).
+4. `abyssal_platform_glfw_run()` possède la boucle aujourd'hui : c'est
+   l'hôte plateforme, pas le moteur, et pas un thread du moteur. Sur le thread
+   principal de l'application, jusqu'à la demande de sortie, `--max-frames`
+   ou une erreur, il répète `abyssal_platform_glfw_poll_events()` (fermeture
+   de la fenêtre → `ABYSSAL_EV_QUIT` ; changement de taille de la surface →
+   `ABYSSAL_EV_SURFACE_RESIZED`, `0x0` si minimisée) puis
+   `abyssal_engine_frame(now_ns, ...)` une fois par image affichée. Dans
+   l'appel : les événements sont appliqués, la simulation avance à pas fixe
+   (0 .. `max_steps_per_frame` étapes), une image est rendue et présentée
+   (`host->present` est NULL, donc le moteur présente avec
+   `vkQueuePresentKHR`). Aucune allocation en état stable.
+5. Arrêt : `abyssal_engine_destroy()` (objets GPU, pipelines et état central
+   du moteur, appelé tant que la fenêtre native existe),
+   `abyssal_platform_glfw_shutdown()` (fenêtre + `glfwTerminate`), puis
+   `app_run_cleanup()` libère les ressources restantes de l'application ;
+   `main` retourne le statut (0 = succès/sortie, 1 = échec à l'exécution,
+   2 = erreur de ligne de commande).
+
+Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface Vulkan,
+la boucle d'événements et l'horloge monotone ; le moteur est passif (appelé
+une fois par image par l'hôte, même thread) ; l'application contrôle la
+ligne de commande, la configuration, le code des shaders, la description du
+pipeline graphique et le choix fenêtré / plein écran.
+
+```text
+                 ┌──────────┐
+                 │   main   │
+                 └────┬─────┘
+                      ▼
+              ┌─────────────┐
+              │ parse_args  │── options moteur → load_settings
+              └──────┬──────┘
+                     ▼
+              ┌─────────────┐   sauf --no-launcher
+              │  launcher   │── abyssal_launcher_run (modale, même processus)
+              └──────┬──────┘
+                     ▼
+         ┌──────────────────────┐
+         │  app_run_start       │── load_settings, load_shaders
+         │  platform init       │── platform init, fill_host
+         │  engine create       │── engine_create (copie tout)
+         └──────────┬───────────┘
+                    ▼
+         ┌──────────────────────┐  boucle de l'hôte plateforme
+         │ platform run loop    │── poll_events → engine_frame(now)
+         │  (chaque image)      │    jusqu'à quit / --max-frames
+         └──────────┬───────────┘
+                    ▼
+         ┌──────────────────────┐
+         │ engine_destroy       │── engine_destroy
+         │ platform shutdown    │── platform_glfw_shutdown
+         │ app cleanup          │── app_run_cleanup
+         └──────────┬───────────┘
+                    ▼
+                 exit 0/1/2
+```
+
 ## Layout
 
 ```

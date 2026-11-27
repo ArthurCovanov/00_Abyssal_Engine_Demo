@@ -109,9 +109,14 @@ engine has no language concept and no `--lang` option.
 
 Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface Vulkan,
 la boucle d'événements et l'horloge monotone ; le moteur est passif (appelé
-une fois par image par l'hôte, même thread) ; l'application contrôle la
-ligne de commande, la configuration, le code des shaders, la description du
-pipeline graphique et le choix fenêtré / plein écran.
+une fois par image par l'hôte, même thread, il n'a ni simulation ni dessin
+propres depuis l'API v10) ; l'application contrôle la ligne de commande, la
+configuration, le choix fenêtré / plein écran et possède sa scène
+(`src/triangle_scene.c` : simulation à pas fixe, code des shaders, pipeline
+graphique, commandes de dessin), donnée au moteur sous forme de callbacks
+(`config.app`). Elle n'utilise pas `abyssal_platform_glfw_run_app` (son lanceur
+et ses options passent avant le moteur) mais `config.app` +
+`abyssal_platform_glfw_run`, le même mode piloté par le moteur.
 
 ```text
                  ┌──────────┐
@@ -127,18 +132,18 @@ pipeline graphique et le choix fenêtré / plein écran.
               └──────┬──────┘
                      ▼
          ┌──────────────────────┐
-         │  app_run_start       │── load_settings, load_shaders
+         │  app_run_start       │── load_settings, config.app = scène
          │  platform init       │── platform init, fill_host
-         │  engine create       │── engine_create (copie tout)
+         │  engine create       │── engine_create → scène init (pipeline)
          └──────────┬───────────┘
                     ▼
          ┌──────────────────────┐  boucle de l'hôte plateforme
-         │ platform run loop    │── poll_events → engine_frame(now)
+         │ platform run loop    │── poll_events → engine_frame(now) → update/render
          │  (chaque image)      │    jusqu'à quit / --max-frames
          └──────────┬───────────┘
                     ▼
          ┌──────────────────────┐
-         │ engine_destroy       │── engine_destroy
+         │ engine_destroy       │── engine_destroy → scène shutdown
          │ platform shutdown    │── platform_glfw_shutdown
          │ app cleanup          │── app_run_cleanup
          └──────────┬───────────┘
@@ -156,7 +161,7 @@ res/
   launcher/locales              launcher translations (.mo, copied at build from the launcher install)
   locales/<lang>/LC_MESSAGES    demo translations messages.mo (built from src/locales/*.po)
   shaders/                      SPIR-V compiled from src/shaders at build (generated, gitignored)
-src/   sources and headers (main.c, main.h), locales/<lang>.po
+src/   sources and headers (main.c, main.h, triangle_scene.c/.h: the scene), locales/<lang>.po
   shaders/                      GLSL sources (tracked)
 obj/ lib/ tst/   build layout
 bld/  Makefile_game, Makefile_shaders, Makefile_resources, Makefile_dlls, Makefile_locales

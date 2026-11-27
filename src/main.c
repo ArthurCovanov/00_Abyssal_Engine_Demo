@@ -327,8 +327,6 @@ static void app_run_cleanup(app_run* run)
 	free(run->engine_argv);
 }
 
-
-
 /**
  * @brief   Launcher, settings, shaders, platform and engine, then the frame loop; resources stay in @p run.
  *
@@ -465,7 +463,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
  *     central state and invokes the application init callback (config.app.init),
  *     which reads the SPIR-V shaders from res/shaders and creates the
  *     application graphics pipeline. (Note: The generic demo of the engine
- *     already does the same with run_app — see s2-engine/platform/glfw/demo/main.c;
+ *     already does the same with run_app — see abyssal-engine platform/glfw/demo/main.c;
  *     this app keeps its main/app_run_start structure because of its launcher
  *     and options before the engine starts, using config.app +
  *     abyssal_platform_glfw_run, which is the same engine-driven mode run_app

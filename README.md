@@ -85,39 +85,27 @@ engine has no language concept and no `--lang` option.
    modale, dans ce même processus avec le thème de la démo. "Quit" termine le
    programme (sortie 0) ; "Play" continue. Le lanceur ne lance jamais de
    processus moteur séparé.
-3. `app_run_start()` construit la configuration du moteur : `chdir` à la racine
-   de l'application, `abyssal_platform_glfw_load_settings()` résout les
-   réglages (INI + surcharges CLI), `abyssal_platform_glfw_load_shaders()`
-   lit les shaders SPIR-V de l'application (`res/shaders`, construits à partir
-   de `src/shaders` ; le moteur ne fait aucune E/S fichier),
-   `abyssal_platform_glfw_init()` ouvre le runtime PC (fenêtre GLFW +
-   hôte de surface Vulkan),
-   `abyssal_platform_glfw_fill_host()` renseigne les rappels de l'hôte du
-   moteur (création de la surface via `glfwCreateWindowSurface` ;
-   `present`/`log` NULL : le moteur présente lui-même dans l'image), et
-   `abyssal_engine_create()` copie les réglages, la description du pipeline
-   graphique et les shaders dans sa propre mémoire et alloue son état central
-   (allocateur hôte par défaut du moteur car `ecfg.allocator` est à zéro) ; les
-   objets Vulkan sont construits à la première `ABYSSAL_EV_SURFACE_CREATED`.
-   Les tampons de shader de l'application sont libérés juste après la création
-   (copie profonde par le moteur).
-4. `abyssal_platform_glfw_run()` possède la boucle aujourd'hui : c'est
-   l'hôte plateforme, pas le moteur, et pas un thread du moteur. Sur le thread
-   principal de l'application, jusqu'à la demande de sortie, `--max-frames`
-   ou une erreur, il répète `abyssal_platform_glfw_poll_events()` (fermeture
-   de la fenêtre → `ABYSSAL_EV_QUIT` ; changement de taille de la surface →
-   `ABYSSAL_EV_SURFACE_RESIZED`, `0x0` si minimisée) puis
-   `abyssal_engine_frame(now_ns, ...)` une fois par image affichée. Dans
-   l'appel : les événements sont appliqués, la simulation avance à pas fixe
-   (0 .. `max_steps_per_frame` étapes), une image est rendue et présentée
-   (`host->present` est NULL, donc le moteur présente avec
-   `vkQueuePresentKHR`). Aucune allocation en état stable.
-5. Arrêt : `abyssal_engine_destroy()` (objets GPU, pipelines et état central
-   du moteur, appelé tant que la fenêtre native existe),
-   `abyssal_platform_glfw_shutdown()` (fenêtre + `glfwTerminate`), puis
-   `app_run_cleanup()` libère les ressources restantes de l'application ;
-   `main` retourne le statut (0 = succès/sortie, 1 = échec à l'exécution,
-   2 = erreur de ligne de commande).
+3. `app_run_start()` construit la configuration du moteur : `chdir` à la racine,
+   `abyssal_platform_glfw_load_settings()`, `abyssal_platform_glfw_init()`,
+   `abyssal_platform_glfw_fill_host()`, et `abyssal_engine_create()` qui
+   alloue l'état central et invoque le rappel d'initialisation de l'application
+   (`config.app.init`), lequel charge les shaders SPIR-V depuis `res/shaders`
+   et crée le pipeline graphique de l'application (via `triangle_scene`).
+4. `abyssal_platform_glfw_run()` possède la boucle : l'hôte plateforme appelle
+   `abyssal_engine_frame(now_ns, ...)` une fois par image. À l'intérieur :
+   les événements sont traités (Escape demande l'arrêt via
+   `abyssal_engine_request_quit`), la simulation avance de 0..N pas fixes
+   (appelant la mise à jour de la scène avec les entrées du pas), puis
+   l'image est acquise et le rendu (`scene_render`) est appelé pour enregistrer
+   une passe (effacement avec la couleur de la scène, liaison du pipeline,
+   push constants `{angle, aspect}`, dessin de 3 sommets) avant de soumettre
+   et présenter. Les images ignorées (minimisées, sans surface) n'appellent
+   pas le rendu.
+5. Arrêt : `abyssal_engine_destroy()` appelle le rappel de fermeture de la
+   scène (`triangle_scene` shutdown : destruction du pipeline, affichage de
+   'Scene: steps=... state_hash=... render_errors=...') avant que le moteur
+   ne libère ses objets GPU ; puis `abyssal_platform_glfw_shutdown()` et
+   `app_run_cleanup()` libèrent le reste, et `main` retourne le statut.
 
 Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface Vulkan,
 la boucle d'événements et l'horloge monotone ; le moteur est passif (appelé
@@ -215,29 +203,13 @@ platform reads files (the engine does no file IO):
 
 * `src/shaders/triangle.vert`, `src/shaders/base.frag`: GLSL sources (tracked),
   compiled at build time to `res/shaders/*.spv` (generated, gitignored).
-* `src/main.c` reads them with `abyssal_platform_glfw_load_shaders` into one
-  shader description per file (`abyssal_engine_shader_desc`: stage, SPIR-V code,
-  entry point `"main"`), from the table `DEMO_SHADER_FILES` (paths
-  `DEMO_VERTEX_SHADER_PATH` / `DEMO_FRAGMENT_SHADER_PATH` in `src/main.h`,
-  relative to the app root). The descriptions go to the graphics pipeline
-  description of the config (engine API v8: `abyssal_engine_config.graphics_pipeline`,
-  `shaders` and `shader_count`); the code is freed right after `abyssal_engine_create` (the
-  engine keeps its own copy and builds the pipeline from it). A missing file
-  ends the run with exit code 1.
-* The app also describes the pipeline layout of its shaders in
-  `graphics_pipeline.layout` (engine API v5): one push constant
-  range (`DEMO_PUSH_RANGES`), VERTEX stage, offset 0, 8 bytes (`angle`,
-  `aspect`), no descriptor set. The engine copies it at create.
-* It leaves `graphics_pipeline.vertex_input` (engine API v6: vertex buffer
-  bindings + attributes) zero: no vertex input, the vertex shader uses
-  `gl_VertexIndex` only.
-* It leaves `graphics_pipeline.state` (engine API v7: topology,
-  rasterization, depth test, blending, multisampling) zero: the default states
-  (triangle list, fill, back-face culling, clockwise, no depth test, no blending).
-* It leaves `graphics_pipeline.attachments` zero (one swapchain colour
-  attachment) and creates no pipeline at run time (engine API v8 allows it, but
-  nothing would draw it before the draw API); `config.allocator` stays zero
-  (engine API v9: the engine default host allocator).
+* `src/triangle_scene.c` reads them with `abyssal_platform_glfw_load_shaders` and
+  creates the graphics pipeline in the scene init callback invoked by
+  `abyssal_engine_create` (`config.app.init`), using `abyssal_engine_create_graphics_pipeline`.
+  The engine has no built-in pipeline or drawing since API v10 (`abyssal_engine_config.graphics_pipeline`
+  no longer exists).
+* The pipeline uses one push constant range (VERTEX stage, offset 0, 8 bytes
+  `{float angle; float aspect;}`), default states and one swapchain colour attachment.
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

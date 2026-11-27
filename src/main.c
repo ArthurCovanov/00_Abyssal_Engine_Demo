@@ -9,12 +9,12 @@
  *             GTK4, modal, in this process) with the demo theme; Quit ends
  *             the program, Play continues;
  *          3. chdir to the app root, load engine settings (INI + overrides),
- *             read the app's SPIR-V shaders (res/shaders, built from
- *             src/shaders), open the PC runtime (libabyssal_platform_glfw:
- *             GLFW window + Vulkan surface host) and create the engine
- *             (libabyssal_engine frame API, default host allocator); the
- *             engine copies the shader code and pipeline layout and builds
- *             its pipeline from them;
+ *             open the PC runtime (libabyssal_platform_glfw: GLFW window +
+ *             Vulkan surface host) and create the engine (libabyssal_engine
+ *             frame API, default host allocator); the engine calls the
+ *             application init callback (config.app.init inside create),
+ *             which reads the app's SPIR-V shaders and creates the
+ *             application graphics pipeline;
  *          4. run the platform loop (poll events -> abyssal_engine_frame)
  *             until quit / --max-frames, then destroy the engine before
  *             shutting down the platform and release everything.
@@ -23,7 +23,7 @@
  *          Séquence de démarrage : racine du jeu, lanceur (sauf
  *          --no-launcher), puis runtime PC + moteur frame-par-frame dans le
  *          même processus avec la configuration validée (fenêtre GLFW +
- *          triangle Vulkan).
+ *          rappels d'application pour l'initialisation et le rendu).
  */
 
 #include <stdio.h>
@@ -42,6 +42,7 @@
 #include <abyssal_launcher_api.h>
 
 #include "main.h"
+#include "triangle_scene.h"
 
 /** Exit code for command-line errors (same as the engine). */
 #define EXIT_USAGE 2
@@ -297,8 +298,8 @@ typedef struct {
 	abyssal_engine_settings settings;
 	int settings_owned;
 	abyssal_engine_config ecfg;
-	abyssal_engine_shader_desc shaders[DEMO_SHADER_COUNT];
-	int shaders_owned;
+	triangle_scene scene;
+	abyssal_engine_app callbacks;
 	abyssal_platform_glfw* platform;
 	abyssal_engine* engine;
 	char* config;
@@ -319,8 +320,6 @@ static void app_run_cleanup(app_run* run)
 		abyssal_engine_destroy(run->engine);
 	if(NULL != run->platform)
 		abyssal_platform_glfw_shutdown(run->platform);
-	if(run->shaders_owned)
-		abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	if(run->settings_owned)
 		abyssal_platform_glfw_free_settings(&run->settings);
 	free(run->config);
@@ -328,18 +327,7 @@ static void app_run_cleanup(app_run* run)
 	free(run->engine_argv);
 }
 
-// One shader description per SPIR-V file: stage, path, entry point / Une description de shader par fichier SPIR-V : étage, chemin, point d'entrée.
-static const abyssal_platform_glfw_shader_file DEMO_SHADER_FILES[DEMO_SHADER_COUNT] =
-{
-	{ ABYSSAL_SHADER_STAGE_VERTEX, DEMO_VERTEX_SHADER_PATH, "main" },
-	{ ABYSSAL_SHADER_STAGE_FRAGMENT, DEMO_FRAGMENT_SHADER_PATH, "main" },
-};
 
-// Push constants of the shaders: one VERTEX range {float angle; float aspect;} at offset 0 / Push constants des shaders : une plage VERTEX {float angle; float aspect;} à l'offset 0.
-static const abyssal_engine_push_constant_range DEMO_PUSH_RANGES[] =
-{
-	{ ABYSSAL_SHADER_STAGE_BIT(ABYSSAL_SHADER_STAGE_VERTEX), 0u, 8u },
-};
 
 /**
  * @brief   Launcher, settings, shaders, platform and engine, then the frame loop; resources stay in @p run.
@@ -387,34 +375,12 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	}
 	run->settings_owned = 1;
 
+	abyssal_engine_status estatus;
 	abyssal_engine_config_init(&run->ecfg);
 	run->ecfg.settings = run->settings;
 
-	// The app owns its shader code; the engine builds (and owns) the pipeline from it
-	// L'application possède le code de ses shaders ; le moteur construit le pipeline
-	abyssal_engine_status estatus = abyssal_platform_glfw_load_shaders(DEMO_SHADER_FILES, DEMO_SHADER_COUNT, run->shaders);
-	if(RETURN_SUCCESS != estatus)
-	{
-		fprintf(stderr, "Error: unable to load the shaders from %s (%s)\n", DEMO_SHADERS_DIR, abyssal_engine_status_string(estatus));
-		status = EXIT_FAILURE;
-		return status;
-	}
-	run->shaders_owned = 1;
-	run->ecfg.graphics_pipeline.shaders = run->shaders;
-	run->ecfg.graphics_pipeline.shader_count = DEMO_SHADER_COUNT;
-
-	// The graphics pipeline the engine draws (API v8): the shaders above, the layout, defaults for the rest
-	// Le pipeline graphique dessiné par le moteur (API v8) : les shaders ci-dessus, le layout, le reste par défaut
-	// Layout: no descriptor set, the push constant range above / Layout : aucun descriptor set, la plage de push constants ci-dessus
-	run->ecfg.graphics_pipeline.layout.push_constant_ranges = DEMO_PUSH_RANGES;
-	run->ecfg.graphics_pipeline.layout.push_constant_range_count = (uint32_t)(sizeof(DEMO_PUSH_RANGES) / sizeof(DEMO_PUSH_RANGES[0]));
-	// run->ecfg.graphics_pipeline.vertex_input stays zero (config_init): the vertex shader reads no attribute, gl_VertexIndex only
-	// run->ecfg.graphics_pipeline.vertex_input reste à zéro (config_init) : le vertex shader ne lit aucun attribut, gl_VertexIndex seulement
-	// run->ecfg.graphics_pipeline.state stays zero (config_init): default states (triangle list, fill, back-face culling, clockwise, no depth, no blending, 1 sample)
-	// run->ecfg.graphics_pipeline.state reste à zéro (config_init) : états par défaut (liste de triangles, remplissage, culling arrière, horaire, sans profondeur ni blend, 1 échantillon)
-	// run->ecfg.graphics_pipeline.attachments stays zero: one swapchain colour attachment / un attachment couleur swapchain
-	// No pipeline created at run time; run->ecfg.allocator stays zero: engine default host allocator
-	// Aucun pipeline créé à l'exécution ; run->ecfg.allocator reste à zéro : allocateur hôte par défaut du moteur
+	triangle_scene_app(&run->scene, DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, run->ecfg.sim_step_ns, &run->callbacks);
+	run->ecfg.app = &run->callbacks;
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -443,9 +409,6 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	abyssal_platform_glfw_fill_host(run->platform, &host);
 
 	estatus = abyssal_engine_create(&host, &run->ecfg, &run->engine);
-	// The engine copied the pipeline description (shaders included) / le moteur a copié la description du pipeline (shaders compris)
-	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
-	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)
 	{
 		fprintf(stderr, "Error: engine create failed (%s)\n", abyssal_engine_status_string(estatus));
@@ -496,45 +459,44 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
  *     engine process.
  *  3. app_run_start() builds the engine configuration: chdir to the app root;
  *     abyssal_platform_glfw_load_settings() resolves the settings (INI +
- *     CLI overrides); abyssal_platform_glfw_load_shaders() reads the app's
- *     SPIR-V shaders from res/shaders (the engine does no file IO);
- *     abyssal_platform_glfw_init() opens the PC runtime (GLFW window +
- *     Vulkan surface host); abyssal_platform_glfw_fill_host() fills the
- *     engine host callbacks (surface creation via glfwCreateWindowSurface;
- *     present/log = NULL: the engine presents inside the frame); then
- *     abyssal_engine_create() copies the settings, the graphics pipeline
- *     description and the shaders into its own memory and allocates its
- *     central state (engine default host allocator because
- *     ecfg.allocator is all zero); Vulkan objects are built at the first
- *     ABYSSAL_EV_SURFACE_CREATED. The app's shader buffers are freed right
- *     after create (deep copy by the engine).
- *  4. abyssal_platform_glfw_run() owns the loop today: it is the platform
- *     host, not the engine and not an engine thread. On the main thread,
- *     until quit / --max-frames / error, it repeats
- *     abyssal_platform_glfw_poll_events() (window close ->
- *     ABYSSAL_EV_QUIT; framebuffer resize -> ABYSSAL_EV_SURFACE_RESIZED,
- *     0x0 when iconified) and abyssal_engine_frame(now_ns, ...) once per
- *     displayed frame. Inside the call: events are applied, the fixed-timestep
- *     simulation steps (0 .. max_steps_per_frame), one render pass is drawn
- *     and presented (host->present is NULL, so the engine presents with
- *     vkQueuePresentKHR). No allocation in steady state.
- *  5. Shutdown: abyssal_engine_destroy() (GPU objects, pipelines, central
- *     state -- called while the native window still exists),
- *     abyssal_platform_glfw_shutdown() (window + glfwTerminate), then
- *     app_run_cleanup() releases the app's remaining resources; main returns
- *     the status (0 success / quit, 1 runtime failure, 2 command-line error).
+ *     CLI overrides); abyssal_platform_glfw_init() opens the PC runtime
+ *     (GLFW window + Vulkan surface host); abyssal_platform_glfw_fill_host()
+ *     fills the engine host callbacks; abyssal_engine_create() allocates
+ *     central state and invokes the application init callback (config.app.init),
+ *     which reads the SPIR-V shaders from res/shaders and creates the
+ *     application graphics pipeline. (Note: The generic demo of the engine
+ *     already does the same with run_app — see s2-engine/platform/glfw/demo/main.c;
+ *     this app keeps its main/app_run_start structure because of its launcher
+ *     and options before the engine starts, using config.app +
+ *     abyssal_platform_glfw_run, which is the same engine-driven mode run_app
+ *     is built on.)
+ *  4. abyssal_platform_glfw_run() owns the loop: it is the platform host,
+ *     not the engine. On the main thread, until quit / --max-frames / error,
+ *     it repeats abyssal_platform_glfw_poll_events() and
+ *     abyssal_engine_frame(now_ns, ...) once per displayed frame.
+ *     abyssal_engine_frame runs events, 0..N fixed steps calling the scene
+ *     update with the inputs of the step (Escape requests quit via
+ *     abyssal_engine_request_quit), then acquires the image and calls render
+ *     which records one pass (clear colour of the scene, bind pipeline, push
+ *     angle/aspect, draw 3 vertices) then submits/presents; skipped frames
+ *     (minimized, no surface) call no render.
+ *  5. Shutdown: abyssal_engine_destroy() calls the scene shutdown (destroys the
+ *     pipeline, prints 'Scene: steps=... state_hash=... render_errors=...')
+ *     before releasing engine GPU objects, then abyssal_platform_glfw_shutdown()
+ *     and app_run_cleanup(); main returns status.
  *
- * Who owns what: the platform host owns the window, the Vulkan surface, the
- * event loop and the monotonic clock; the engine is passive (called once per
- * frame by the host, same thread); the application controls the command
- * line, the configuration, the shader code, the graphics pipeline
- * description and the windowed/fullscreen choice.
+ * Who owns what: the platform host owns the window, Vulkan surface, event loop
+ * and monotonic clock; the engine is passive; the application owns its
+ * simulation, its graphics pipeline and its draw commands.
  *
- * Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface
- * Vulkan, la boucle d'événements et l'horloge monotone ; le moteur est
- * passif (appelé une fois par image par l'hôte, même thread) ; l'application
- * contrôle la ligne de commande, la configuration, le code des shaders, la
- * description du pipeline graphique et le choix fenêtré / plein écran.
+ * Qui possède quoi : l'hôte plateforme possède la fenêtre, la surface Vulkan,
+ * la boucle d'événements et l'horloge ; le moteur est passif ; l'application
+ * possède sa simulation, son pipeline graphique et ses commandes de dessin.
+ * (La démo générique du moteur fait déjà de même avec run_app – les applications
+ * n'utilisent pas run_app car elles ont leur propre lanceur et options avant que
+ * le moteur ne démarre : elles conservent leur structure main/app_run_start et
+ * utilisent config.app + abyssal_platform_glfw_run, qui est le même mode piloté
+ * par le moteur sur lequel run_app est bâti.)
  */
 
 /**

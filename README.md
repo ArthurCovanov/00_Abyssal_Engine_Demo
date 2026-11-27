@@ -135,6 +135,9 @@ platform reads files (the engine does no file IO):
   `abyssal_engine_config.pipeline_layout` (engine API v5): one push constant
   range (`DEMO_PUSH_RANGES`), VERTEX stage, offset 0, 8 bytes (`angle`,
   `aspect`), no descriptor set. The engine copies it at create.
+* It leaves `abyssal_engine_config.vertex_input` (engine API v6: vertex buffer
+  bindings + attributes) zero: no vertex input, the vertex shader uses
+  `gl_VertexIndex` only.
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

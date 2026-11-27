@@ -397,6 +397,8 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	run->ecfg.pipeline_layout.push_constant_range_count = (uint32_t)(sizeof(DEMO_PUSH_RANGES) / sizeof(DEMO_PUSH_RANGES[0]));
 	// run->ecfg.vertex_input stays zero (config_init): the vertex shader reads no attribute, gl_VertexIndex only
 	// run->ecfg.vertex_input reste à zéro (config_init) : le vertex shader ne lit aucun attribut, gl_VertexIndex seulement
+	// run->ecfg.pipeline_state stays zero (config_init): default states (triangle list, fill, back-face culling, clockwise, no depth, no blending, 1 sample)
+	// run->ecfg.pipeline_state reste à zéro (config_init) : états par défaut (liste de triangles, remplissage, culling arrière, horaire, sans profondeur ni blend, 1 échantillon)
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);

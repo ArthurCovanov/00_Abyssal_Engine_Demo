@@ -138,6 +138,9 @@ platform reads files (the engine does no file IO):
 * It leaves `abyssal_engine_config.vertex_input` (engine API v6: vertex buffer
   bindings + attributes) zero: no vertex input, the vertex shader uses
   `gl_VertexIndex` only.
+* It leaves `abyssal_engine_config.pipeline_state` (engine API v7: topology,
+  rasterization, depth test, blending, multisampling) zero: the default states
+  (triangle list, fill, back-face culling, clockwise, no depth test, no blending).
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

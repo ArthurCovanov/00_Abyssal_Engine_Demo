@@ -389,16 +389,20 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 		return status;
 	}
 	run->shaders_owned = 1;
-	run->ecfg.shaders = run->shaders;
-	run->ecfg.shader_count = DEMO_SHADER_COUNT;
+	run->ecfg.graphics_pipeline.shaders = run->shaders;
+	run->ecfg.graphics_pipeline.shader_count = DEMO_SHADER_COUNT;
 
-	// The pipeline layout: no descriptor set, the push constant range above / Layout du pipeline : aucun descriptor set, la plage de push constants ci-dessus
-	run->ecfg.pipeline_layout.push_constant_ranges = DEMO_PUSH_RANGES;
-	run->ecfg.pipeline_layout.push_constant_range_count = (uint32_t)(sizeof(DEMO_PUSH_RANGES) / sizeof(DEMO_PUSH_RANGES[0]));
-	// run->ecfg.vertex_input stays zero (config_init): the vertex shader reads no attribute, gl_VertexIndex only
-	// run->ecfg.vertex_input reste à zéro (config_init) : le vertex shader ne lit aucun attribut, gl_VertexIndex seulement
-	// run->ecfg.pipeline_state stays zero (config_init): default states (triangle list, fill, back-face culling, clockwise, no depth, no blending, 1 sample)
-	// run->ecfg.pipeline_state reste à zéro (config_init) : états par défaut (liste de triangles, remplissage, culling arrière, horaire, sans profondeur ni blend, 1 échantillon)
+	// The graphics pipeline the engine draws (API v8): the shaders above, the layout, defaults for the rest
+	// Le pipeline graphique dessiné par le moteur (API v8) : les shaders ci-dessus, le layout, le reste par défaut
+	// Layout: no descriptor set, the push constant range above / Layout : aucun descriptor set, la plage de push constants ci-dessus
+	run->ecfg.graphics_pipeline.layout.push_constant_ranges = DEMO_PUSH_RANGES;
+	run->ecfg.graphics_pipeline.layout.push_constant_range_count = (uint32_t)(sizeof(DEMO_PUSH_RANGES) / sizeof(DEMO_PUSH_RANGES[0]));
+	// run->ecfg.graphics_pipeline.vertex_input stays zero (config_init): the vertex shader reads no attribute, gl_VertexIndex only
+	// run->ecfg.graphics_pipeline.vertex_input reste à zéro (config_init) : le vertex shader ne lit aucun attribut, gl_VertexIndex seulement
+	// run->ecfg.graphics_pipeline.state stays zero (config_init): default states (triangle list, fill, back-face culling, clockwise, no depth, no blending, 1 sample)
+	// run->ecfg.graphics_pipeline.state reste à zéro (config_init) : états par défaut (liste de triangles, remplissage, culling arrière, horaire, sans profondeur ni blend, 1 échantillon)
+	// run->ecfg.graphics_pipeline.attachments stays zero: one swapchain colour attachment / un attachment couleur swapchain
+	// run->ecfg.max_graphics_pipelines stays 0: no pipeline created at run time / aucun pipeline créé à l'exécution
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -439,7 +443,7 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	memory.base = run->block;
 	memory.size = req.size;
 	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
-	// The engine copied the shader descriptions and the pipeline layout into its block / le moteur a copié les descriptions des shaders et le layout du pipeline
+	// The engine copied the pipeline description (shaders included) into its block / le moteur a copié la description du pipeline (shaders compris)
 	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)

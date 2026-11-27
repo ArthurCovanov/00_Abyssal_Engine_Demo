@@ -1,3 +1,17 @@
+# Makefile of the Abyssal Engine Demo: compile src/main.c -> obj/main.o,
+# link bin/main (Windows icon resource included on Windows) against the
+# installed Abyssal libraries (static) and the system dependencies
+# (dynamic), then build the SPIR-V shaders (bld/Makefile_shaders), copy the
+# launcher translations (bld/Makefile_resources), compile the demo
+# translations (bld/Makefile_locales) and copy the runtime DLLs next to the
+# executable (bld/Makefile_dlls). The app root for every relative path is
+# the directory holding bin/main.exe (src/main.c).
+#
+# Build flow: build = $(TARGET) shaders resources locales dlls
+#
+# Variables are overridden by build_win.sh for the staged install under
+# C:/msys64/usr/local; this file never writes there.
+#
 # Detect OS
 UNAME_S := $(shell uname -s)
 

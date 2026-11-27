@@ -1,6 +1,6 @@
 # Demo app objects and executable (src/main.c -> bin/main)
 
-OBJS   = $(ODIR)/main.o
+OBJS   = $(ODIR)/main.o $(ODIR)/triangle_scene.o
 TARGET = $(TDIR)/main
 
 # Windows: icon resource (window + Explorer icon) linked into the executable
@@ -13,9 +13,13 @@ $(ODIR)/app_rc.o: res/app/app.rc res/app/logo.ico
 	cd res/app && $(WINDRES) -O coff -i app.rc -o $(CURDIR)/$@
 endif
 
-$(ODIR)/main.o: $(SDIR)/main.c
+$(ODIR)/main.o: $(SDIR)/main.c $(SDIR)/triangle_scene.h
 	mkdir -p $(ODIR)
-	$(GCC) -o $@ -c $^ -I $(IDIR) $(PKGCCFLAGS)
+	$(GCC) -o $@ -c $< -I $(IDIR) $(PKGCCFLAGS)
+
+$(ODIR)/triangle_scene.o: $(SDIR)/triangle_scene.c $(SDIR)/triangle_scene.h
+	mkdir -p $(ODIR)
+	$(GCC) -o $@ -c $< -I $(IDIR) $(PKGCCFLAGS)
 
 # g++: vulkan_utils contains C++ objects / g++ : vulkan_utils contient du C++
 $(TARGET): $(OBJS)

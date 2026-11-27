@@ -8,7 +8,8 @@ demos. Links three libraries:
 * **libabyssal_platform_glfw** (`../../abyssal-engine/platform/glfw`): PC
   runtime — GLFW window, Vulkan surface host, event loop, INI/CLI settings;
 * **libabyssal_engine** (`../../abyssal-engine/engine`): passive frame API
-  (simulation + Vulkan renderer; currently the RGB triangle).
+  (fixed-step scheduler + Vulkan renderer + command encoder; the RGB triangle and
+  its simulation are this application's code, `src/triangle_scene.c`).
 
 > **Français** : application de démonstration de référence pour Abyssal Engine.
 > Au démarrage la démo affiche le lanceur (bibliothèque GTK4) puis, sur « Play »,

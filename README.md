@@ -36,7 +36,8 @@ game app 01 is left untouched.
    The launcher never starts a separate engine process.
 3. `chdir` to the app root, `abyssal_platform_glfw_load_settings()` (defaults <
    INI < CLI overrides), platform init (window title, fullscreen unless
-   `--windowed`), host fill, engine memory block + `abyssal_engine_create()`.
+   `--windowed`), host fill, `abyssal_engine_create()` (engine API v9: default
+   host allocator, no memory block).
 4. `abyssal_platform_glfw_run()`: poll events → `abyssal_engine_frame` until
    quit or `--max-frames`, optional `--stats` summary; then
    `abyssal_engine_destroy()` before `abyssal_platform_glfw_shutdown()`.
@@ -143,8 +144,9 @@ platform reads files (the engine does no file IO):
   rasterization, depth test, blending, multisampling) zero: the default states
   (triangle list, fill, back-face culling, clockwise, no depth test, no blending).
 * It leaves `graphics_pipeline.attachments` zero (one swapchain colour
-  attachment) and `max_graphics_pipelines` 0: no pipeline created at run time
-  (engine API v8 allows it, but nothing would draw it before the draw API).
+  attachment) and creates no pipeline at run time (engine API v8 allows it, but
+  nothing would draw it before the draw API); `config.allocator` stays zero
+  (engine API v9: the engine default host allocator).
 * The shaders must follow the "INTERFACE CONTRACT of the graphics pipeline" of
   `<abyssal_engine/engine.h>`: no vertex buffer (positions from
   `gl_VertexIndex`, 3 vertices per frame), push constants

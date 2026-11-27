@@ -11,10 +11,10 @@
  *          3. chdir to the app root, load engine settings (INI + overrides),
  *             read the app's SPIR-V shaders (res/shaders, built from
  *             src/shaders), open the PC runtime (libabyssal_platform_glfw:
- *             GLFW window + Vulkan surface host) and create the engine in a
- *             host memory block (libabyssal_engine frame API); the engine
- *             copies the shader code and pipeline layout and builds its
- *             pipeline from them;
+ *             GLFW window + Vulkan surface host) and create the engine
+ *             (libabyssal_engine frame API, default host allocator); the
+ *             engine copies the shader code and pipeline layout and builds
+ *             its pipeline from them;
  *          4. run the platform loop (poll events -> abyssal_engine_frame)
  *             until quit / --max-frames, then destroy the engine before
  *             shutting down the platform and release everything.
@@ -288,7 +288,6 @@ typedef struct {
 	int shaders_owned;
 	abyssal_platform_glfw* platform;
 	abyssal_engine* engine;
-	void* block;
 	char* config;
 	char* root;
 	char** engine_argv;
@@ -307,7 +306,6 @@ static void app_run_cleanup(app_run* run)
 		abyssal_engine_destroy(run->engine);
 	if(NULL != run->platform)
 		abyssal_platform_glfw_shutdown(run->platform);
-	free(run->block);
 	if(run->shaders_owned)
 		abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	if(run->settings_owned)
@@ -402,7 +400,8 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	// run->ecfg.graphics_pipeline.state stays zero (config_init): default states (triangle list, fill, back-face culling, clockwise, no depth, no blending, 1 sample)
 	// run->ecfg.graphics_pipeline.state reste à zéro (config_init) : états par défaut (liste de triangles, remplissage, culling arrière, horaire, sans profondeur ni blend, 1 échantillon)
 	// run->ecfg.graphics_pipeline.attachments stays zero: one swapchain colour attachment / un attachment couleur swapchain
-	// run->ecfg.max_graphics_pipelines stays 0: no pipeline created at run time / aucun pipeline créé à l'exécution
+	// No pipeline created at run time; run->ecfg.allocator stays zero: engine default host allocator
+	// Aucun pipeline créé à l'exécution ; run->ecfg.allocator reste à zéro : allocateur hôte par défaut du moteur
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -430,20 +429,8 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	memset(&host, 0, sizeof(host));
 	abyssal_platform_glfw_fill_host(run->platform, &host);
 
-	abyssal_engine_memory_req req = abyssal_engine_query_memory(&run->ecfg);
-	run->block = malloc(req.size);
-	if(NULL == run->block || 0 == req.size)
-	{
-		fprintf(stderr, "Error: unable to allocate engine memory.\n");
-		status = EXIT_FAILURE;
-		return status;
-	}
-
-	abyssal_engine_memory memory;
-	memory.base = run->block;
-	memory.size = req.size;
-	estatus = abyssal_engine_create(&host, &run->ecfg, &memory, &run->engine);
-	// The engine copied the pipeline description (shaders included) into its block / le moteur a copié la description du pipeline (shaders compris)
+	estatus = abyssal_engine_create(&host, &run->ecfg, &run->engine);
+	// The engine copied the pipeline description (shaders included) / le moteur a copié la description du pipeline (shaders compris)
 	abyssal_platform_glfw_free_shaders(run->shaders, DEMO_SHADER_COUNT);
 	run->shaders_owned = 0;
 	if(RETURN_SUCCESS != estatus)

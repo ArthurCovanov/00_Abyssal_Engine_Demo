@@ -239,3 +239,11 @@ platform reads files (the engine does no file IO):
 | version `alpha-0.1` | `demo-0.1` |
 | comments / README / .po headers | demo wording |
 | GIMP `.xcf` button sources | excluded |
+
+---
+
+## Graphe des dépendances internes
+
+Voir [`graph.md`](graph.md) : code de cette application uniquement. Le moteur, la
+plateforme PC et le launcher sont des bibliothèques liées (limites d'interface),
+pas des noeuds internes.

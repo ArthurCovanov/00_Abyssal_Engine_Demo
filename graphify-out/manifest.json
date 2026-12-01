@@ -1,0 +1,68 @@
+{
+  "build_win.sh": {
+    "mtime": 1795629807.0,
+    "seen": 1795807368.854344,
+    "ast_hash": "9a4a62be64b488524a150ad4dc242bf7",
+    "semantic_hash": ""
+  },
+  "launch.sh": {
+    "mtime": 1795629807.0,
+    "seen": 1795807368.8543487,
+    "ast_hash": "5445b305c4a3b6d2b2e4ce7b9ef7e4f8",
+    "semantic_hash": ""
+  },
+  "src/main.c": {
+    "mtime": 1795943937.9838681,
+    "seen": 1795944968.4097903,
+    "ast_hash": "26e658fad335fd6da4ef48f6c7c23a7d",
+    "semantic_hash": ""
+  },
+  "src/main.h": {
+    "mtime": 1795698484.7423952,
+    "seen": 1795807368.8543518,
+    "ast_hash": "2f515fa0014dc5b2a789d542f46996c2",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1795943937.9812403,
+    "seen": 1795944968.4097958,
+    "ast_hash": "e0507f96e642b531a5dafd4458c73300",
+    "semantic_hash": ""
+  },
+  "graph.md": {
+    "mtime": 1795807360.637007,
+    "seen": 1795807368.854354,
+    "ast_hash": "ae89342ce2fee4ff1b40daa0a8fffee5",
+    "semantic_hash": ""
+  },
+  "index.md": {
+    "mtime": 1795807353.442672,
+    "seen": 1795807368.8543546,
+    "ast_hash": "06446d200c35e26ef6b77046c51341ac",
+    "semantic_hash": ""
+  },
+  "notes/apps-00.md": {
+    "mtime": 1795807768.9723551,
+    "seen": 1795819551.0872588,
+    "ast_hash": "3b7d713fc6d9c5779bca1e7f8bf2d0ca",
+    "semantic_hash": ""
+  },
+  "res/launcher/images/demo.png": {
+    "mtime": 1795698484.739395,
+    "seen": 1795807368.8543563,
+    "ast_hash": "7dc582d24e21c6d02476d436d0e39d5e",
+    "semantic_hash": ""
+  },
+  "src/triangle_scene.c": {
+    "mtime": 1795943937.984873,
+    "seen": 1795944968.4097939,
+    "ast_hash": "2f4fcbc8c779492ceec1e89053da6503",
+    "semantic_hash": ""
+  },
+  "src/triangle_scene.h": {
+    "mtime": 1795943937.9858725,
+    "seen": 1795944968.4097946,
+    "ast_hash": "c9d41becb4927299f8a699f418c94888",
+    "semantic_hash": ""
+  }
+}

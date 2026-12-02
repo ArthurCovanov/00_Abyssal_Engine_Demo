@@ -10,7 +10,7 @@
 # Build flow: build = $(TARGET) shaders resources locales dlls
 #
 # Variables are overridden by build_win.sh for the staged install under
-# C:/msys64/usr/local; this file never writes there.
+# the MSYS2 /usr/local prefix (or ABYSSAL_LOCAL_PREFIX); this file never writes there.
 #
 # Detect OS
 UNAME_S := $(shell uname -s)

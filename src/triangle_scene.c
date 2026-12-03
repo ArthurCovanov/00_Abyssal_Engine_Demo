@@ -38,6 +38,24 @@ static int32_t default_speed(uint64_t step_ns)
 	return (int32_t)q;
 }
 
+/** The opening one-shot and the loop, once the host opened the mixer (play before that: ENGINE_STATE_EXCEPTION). */
+static void start_sound(triangle_scene* scene, abyssal_engine* engine)
+{
+	abyssal_engine_play_desc loop;
+	if(scene->sound_started || 0u == scene->sound.id)
+		return;
+	if(RETURN_SUCCESS != abyssal_engine_audio_play(engine, scene->sound, NULL, NULL))
+		return; // mixer not open yet (or no audio at all): try again next step / réessai au pas suivant
+	abyssal_engine_play_desc_init(&loop);
+	loop.volume = 0.35f;
+	loop.pitch = 0.5f;
+	loop.loop = 1;
+	loop.priority = 1; // the loop outlives one-shot voice stealing / la boucle survit au vol de voix
+	if(RETURN_SUCCESS != abyssal_engine_audio_play(engine, scene->sound, &loop, &(scene->loop)))
+		fprintf(stderr, "Warning: the scene loop could not start\n");
+	scene->sound_started = 1u;
+}
+
 /** Reaction to one press (key down without repeat, or pad button down). */
 static void on_press(triangle_scene* scene, abyssal_engine* engine, int faster, int slower, int pause, int next_color, int quit)
 {
@@ -49,9 +67,20 @@ static void on_press(triangle_scene* scene, abyssal_engine* engine, int faster, 
 	if(slower && scene->speed_q32_per_step >= -limit + delta)
 		scene->speed_q32_per_step -= delta;
 	if(pause)
+	{
 		scene->paused = !scene->paused;
+		// The loop follows the pause (stale handle = no loop: ignored) / la boucle suit la pause
+		(void)(scene->paused ? abyssal_engine_audio_pause(engine, scene->loop) : abyssal_engine_audio_resume(engine, scene->loop));
+	}
 	if(next_color)
+	{
+		abyssal_engine_play_desc hit;
 		scene->color_index = (scene->color_index + 1u) % TRIANGLE_SCENE_COLOR_COUNT;
+		abyssal_engine_play_desc_init(&hit);
+		hit.pan = -0.75f + 0.5f * (float)scene->color_index; // left to right with the colour / de gauche à droite
+		if(0u != scene->sound.id)
+			(void)abyssal_engine_audio_play(engine, scene->sound, &hit, NULL);
+	}
 	if(quit)
 		abyssal_engine_request_quit(engine);
 }
@@ -89,14 +118,24 @@ static abyssal_engine_status scene_init(void* user, abyssal_engine* engine)
 	// The engine copied the description and the SPIR-V / l'engine a copié la description et le SPIR-V
 	abyssal_platform_glfw_free_shaders(shaders, 2u);
 	if(RETURN_SUCCESS != status)
+	{
 		fprintf(stderr, "Error: graphics pipeline refused (%s)\n", abyssal_engine_status_string(status));
-	return status;
+		return status;
+	}
+	// Sound: optional, the scene runs silent without it / son facultatif, la scène tourne sans
+	if(RETURN_SUCCESS != abyssal_engine_load_asset(engine, ABYSSAL_ASSET_AUDIO, TRIANGLE_SCENE_SOUND_PATH, &(scene->sound)))
+	{
+		fprintf(stderr, "Warning: sound %s not loaded, running without sound\n", TRIANGLE_SCENE_SOUND_PATH);
+		scene->sound.id = 0;
+	}
+	return RETURN_SUCCESS;
 }
 
 static void scene_update(void* user, abyssal_engine* engine, const abyssal_engine_step_info* step)
 {
 	triangle_scene* scene = (triangle_scene*)user;
 	uint32_t i = 0;
+	start_sound(scene, engine);
 	for(i = 0; i < step->input_count; i++)
 	{
 		const abyssal_engine_event* ev = &(step->inputs[i]);
@@ -163,6 +202,8 @@ static void scene_shutdown(void* user, abyssal_engine* engine)
 {
 	triangle_scene* scene = (triangle_scene*)user;
 	(void)abyssal_engine_destroy_graphics_pipeline(engine, scene->pipeline);
+	if(0u != scene->sound.id)
+		(void)abyssal_engine_release_asset(engine, scene->sound); // playing voices keep it until they end
 	printf("Scene: steps=%llu state_hash=%016llx render_errors=%llu\n", (unsigned long long)scene->tick,
 	       (unsigned long long)triangle_scene_hash(scene), (unsigned long long)scene->render_errors);
 	fflush(stdout);

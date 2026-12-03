@@ -63,6 +63,7 @@ typedef struct
 	int list_gpus;            /**< --list-gpus. */
 	int windowed;             /**< --windowed: 1280x720 window instead of fullscreen. */
 	int stats;                /**< --stats: print the platform run summary. */
+	int no_audio;             /**< --no-audio: run the mixer without an audio device. */
 	int engine_argc;          /**< Engine overrides (argv[0] + contract options). */
 	char** engine_argv;       /**< Owned array, strings point into argv. */
 } game_options_t;
@@ -93,6 +94,7 @@ static void print_usage(FILE* out, const char* program)
 		"  --config <path>            Config file (default: <game>/etc/config.ini)\n"
 		"  --windowed                 Open a 1280x720 window instead of fullscreen\n"
 		"  --stats                    Print the run summary when the engine stops\n"
+		"  --no-audio                 Run without an audio device (silent mixer)\n"
 		"  --list-gpus                Print the GPUs and exit\n"
 		"  --help                     Show this help\n"
 		"Engine overrides (see abyssal-engine docs/engine-contract.md):\n"
@@ -128,6 +130,8 @@ static int parse_args(int argc, char** argv, game_options_t* options)
 			options->windowed = 1;
 		else if(0 == strcmp(a, "--stats"))
 			options->stats = 1;
+		else if(0 == strcmp(a, "--no-audio"))
+			options->no_audio = 1;
 		else if(0 == strcmp(a, "--max-frames") || 0 == strncmp(a, "--max-frames=", 13))
 		{
 			const char* value = ('=' == a[12]) ? a + 13 : ((i + 1 < argc) ? argv[++i] : NULL);
@@ -302,6 +306,7 @@ typedef struct {
 	abyssal_engine_app callbacks;
 	abyssal_platform_glfw* platform;
 	abyssal_engine* engine;
+	abyssal_platform_glfw_audio* audio;
 	char* config;
 	char* root;
 	char** engine_argv;
@@ -315,7 +320,9 @@ typedef struct {
  */
 static void app_run_cleanup(app_run* run)
 {
-	/* destroy engine while the native window still exists, then platform. */
+	/* audio thread first (it renders the engine mixer), then the engine while the native window still exists,
+	   then the platform. */
+	abyssal_platform_glfw_audio_stop(run->audio);
 	if(NULL != run->engine)
 		abyssal_engine_destroy(run->engine);
 	if(NULL != run->platform)
@@ -379,6 +386,8 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 
 	triangle_scene_app(&run->scene, DEMO_VERTEX_SHADER_PATH, DEMO_FRAGMENT_SHADER_PATH, run->ecfg.sim_step_ns, &run->callbacks);
 	run->ecfg.app = &run->callbacks;
+	// Asset files relative to the app root (res/audio/sword.ogg) / fichiers d'assets relatifs à la racine de l'app
+	abyssal_platform_glfw_file_source(&(run->ecfg.assets.source));
 
 	abyssal_platform_glfw_config pcfg;
 	abyssal_platform_glfw_config_init(&pcfg);
@@ -414,6 +423,15 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 		return status;
 	}
 
+	// The host owns the audio device: open the engine mixer + OpenAL stream thread (silent without a device)
+	// L'hôte possède le périphérique audio : mélangeur moteur + thread de flux OpenAL (silencieux sans périphérique)
+	abyssal_platform_glfw_audio_config acfg;
+	abyssal_platform_glfw_audio_config_init(&acfg);
+	acfg.silent = options->no_audio;
+	estatus = abyssal_platform_glfw_audio_start(run->engine, &acfg, &run->audio);
+	if(RETURN_SUCCESS != estatus)
+		fprintf(stderr, "Warning: audio unavailable (%s), running without sound\n", abyssal_engine_status_string(estatus));
+
 	printf("Engine: run\n");
 	fflush(stdout);
 
@@ -432,6 +450,24 @@ static int app_run_start(app_run* run, const char* argv0, const game_options_t* 
 	// passif et présente lui-même dans l'appel (host.present NULL).
 	estatus = abyssal_platform_glfw_run(run->platform, run->engine, &run_opts, &summary);
 	printf("Engine: stopped (%d %s)\n", (int)estatus, abyssal_engine_status_string(estatus));
+	if(NULL != run->audio)
+	{
+		abyssal_platform_glfw_audio_stats device;
+		abyssal_engine_audio_stats mixer;
+		abyssal_platform_glfw_audio_get_stats(run->audio, &device);
+		abyssal_platform_glfw_audio_stop(run->audio); // joins the stream thread / joint le thread de flux
+		run->audio = NULL;
+		printf("Audio: device=%d name=\"%s\" rate=%u buffers processed=%llu underruns=%llu\n", device.device_open,
+		       device.device_name, device.sample_rate, (unsigned long long)device.buffers_processed,
+		       (unsigned long long)device.underruns);
+		memset(&mixer, 0, sizeof(mixer));
+		(void)abyssal_engine_audio_get_stats(run->engine, &mixer, (uint32_t)sizeof(mixer));
+		printf("Audio: voices started=%llu ended=%llu stopped=%llu stolen=%llu refused=%llu frames=%llu clipped=%llu\n",
+		       (unsigned long long)mixer.voices_started, (unsigned long long)mixer.voices_ended,
+		       (unsigned long long)mixer.voices_stopped, (unsigned long long)mixer.voices_stolen,
+		       (unsigned long long)mixer.plays_refused, (unsigned long long)mixer.frames_rendered,
+		       (unsigned long long)mixer.clipped_samples);
+	}
 	fflush(stdout);
 	status = (RETURN_SUCCESS == estatus) ? EXIT_SUCCESS : EXIT_FAILURE;
 	return status;

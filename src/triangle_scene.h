@@ -58,6 +58,11 @@ typedef struct triangle_scene
 	const char* fragment_path;     /**< SPIR-V file of the fragment shader. */
 	abyssal_engine_graphics_pipeline pipeline;
 	uint64_t render_errors;        /**< Passes that returned an error (printed at shutdown). */
+
+	/* Sound (not part of the hashed state; Mission 0009) */
+	abyssal_engine_asset sound;    /**< res/audio/sword.ogg (id 0: not loaded, the scene runs silent). */
+	abyssal_engine_voice loop;     /**< Low-pitched loop of the sound (paused with the scene). */
+	uint32_t sound_started;        /**< 1 once the opening one-shot and the loop are playing. */
 } triangle_scene;
 
 /**
@@ -74,6 +79,9 @@ typedef struct triangle_scene
  */
 void triangle_scene_app(triangle_scene* scene, const char* vertex_path, const char* fragment_path, uint64_t step_ns,
                         abyssal_engine_app* app);
+
+/** Sound file played by the scene (relative to the app root). */
+#define TRIANGLE_SCENE_SOUND_PATH "res/audio/sword.ogg"
 
 /** 64-bit FNV-1a of the simulation fields (tick .. paused). */
 uint64_t triangle_scene_hash(const triangle_scene* scene);

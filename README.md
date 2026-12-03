@@ -47,7 +47,7 @@ game app 01 is left untouched.
 
 ```
 bin/main.exe [--no-launcher] [--max-frames N] [--launcher-autoplay[=ms]]
-             [--config <path>] [--windowed] [--stats] [--list-gpus] [--help]
+             [--config <path>] [--windowed] [--stats] [--no-audio] [--list-gpus] [--help]
              [engine overrides: --gpu-id=VVVV:DDDD --gpu-instance=N --gpu=<name>
               --gpu-calculation=0|1 --debug[=0|1]]
 ```
@@ -64,6 +64,13 @@ engine has no language concept and no `--lang` option.
 * `--config`: relative to the caller's directory; default `<app>/etc/config.ini`.
 * `--windowed`: open a 1280x720 resizable window instead of fullscreen.
 * `--stats`: print the platform run summary when the engine stops.
+* `--no-audio`: run the engine mixer without an audio device (silent, same simulation).
+
+Sound (Mission 0009): the app opens the engine mixer and the OpenAL device with `abyssal_platform_glfw_audio_start`
+after `abyssal_engine_create` and stops it before `abyssal_engine_destroy`. The scene loads `res/audio/sword.ogg`
+(copy of the engine fixture), plays it once plus a low-pitched loop at the first step, again on Enter (panned with
+the colour), and pauses / resumes the loop with Space. When the engine stops it prints the device and mixer
+counters (`Audio: device=... voices started=... ended=...`).
 * `--list-gpus`: print GPUs via `abyssal_platform_glfw_print_gpus` and exit.
 * Engine overrides follow `../../abyssal-engine/docs/engine-contract.md`.
 * Exit codes: 0 success / quit, 1 runtime failure, 2 command-line error.

@@ -12,7 +12,7 @@ Ce vault est dédié à la démo **Abyssal Engine Demo** (`apps/00_Abyssal_Engin
 | Code source | `apps/00_Abyssal_Engine_Demo/src/` |
 
 ## Graphique (généré par graphify)
-Dernier graphe connu : **89 nœuds · 114 arêtes · 8 communautés** (95% EXTRACTED, 5% INFERRED), généré le 2026-11-29 à partir du commit `8ca71eab` (toujours HEAD : graphe à jour, aucun changement de source depuis). Nœuds de frontière vers `engine`, `platform/glfw` et `launcher` (AGENTS.md §2).
+Dernier graphe connu : **97 nœuds · 133 arêtes · 12 communautés**, généré le 2026-12-03 à partir du commit `750f2b0` (branche `agent/documentalist/audio-doc-0009`, graphe à jour). Nœuds de frontière vers `engine`, `platform/glfw` et `launcher` (AGENTS.md §2).
 
 ## Liens
 - `apps/00_Abyssal_Engine_Demo/README.md`

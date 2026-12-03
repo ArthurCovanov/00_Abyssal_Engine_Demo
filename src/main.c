@@ -248,7 +248,7 @@ static AbyssalLauncherResult run_launcher(const char* root, const char* config, 
 	AbyssalLauncherGpu launcherGpus[DEMO_MAX_GPUS];
 	size_t count = 0;
 
-	if(RETURN_SUCCESS != abyssal_engine_list_gpus(engineGpus, DEMO_MAX_GPUS, &count))
+	if(RETURN_SUCCESS != abyssal_engine_list_gpus(engineGpus, sizeof(engineGpus[0]), DEMO_MAX_GPUS, &count))
 	{
 		fprintf(stderr, "Warning: GPU list unavailable, the launcher will show none.\n");
 		count = 0;
